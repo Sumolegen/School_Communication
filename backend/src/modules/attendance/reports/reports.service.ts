@@ -55,9 +55,16 @@ export class ReportsService {
     >();
 
     for (const r of records) {
+      const remarksLower = (r.remarks || '').toLowerCase();
       const isHalfDay =
-        r.remarks?.includes('HALF_DAY') ||
-        (r.status === AttendanceStatus.LEAVE && (r.remarks?.includes('12:30') || r.remarks?.includes('Half Day')));
+        !remarksLower.includes('full') &&
+        (r.status === AttendanceStatus.LEAVE ||
+          remarksLower.includes('half_day') ||
+          remarksLower.includes('half day') ||
+          remarksLower.includes('halfday') ||
+          remarksLower.includes('9:30') ||
+          remarksLower.includes('12:30') ||
+          remarksLower.includes('4:30'));
 
       if (isHalfDay) totals.halfDay += 1;
       else if (r.status === AttendanceStatus.PRESENT) totals.present += 1;

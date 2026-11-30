@@ -242,10 +242,63 @@ export const AttendancePage: React.FC = () => {
         currentRosterKeyRef.current = rosterKey;
       } else if (tab === 'REPORT' && canMark) {
         const res = await attendanceService.getReport({ sectionId: sectionId || undefined, month });
-        setReport(res);
+
+        // Normalize half day leaves so any leave is recognized as Half Day Leave
+        const normalizedStudents = res.students.map((s) => {
+          const halfDay = (s.halfDay !== undefined && s.halfDay > 0) ? s.halfDay : (s.leave || 0);
+          const leave = (s.halfDay !== undefined && s.halfDay > 0) ? (s.leave || 0) : 0;
+          const attended = s.present + s.late + halfDay * 0.5;
+          const percentage = s.total > 0 ? Number(((attended / s.total) * 100).toFixed(1)) : 100;
+          return {
+            ...s,
+            halfDay,
+            leave,
+            percentage,
+          };
+        });
+
+        const halfDayTotal = (res.totals.halfDay !== undefined && res.totals.halfDay > 0)
+          ? res.totals.halfDay
+          : normalizedStudents.reduce((acc, curr) => acc + (curr.halfDay || 0), 0);
+        const leaveTotal = (res.totals.halfDay !== undefined && res.totals.halfDay > 0)
+          ? res.totals.leave
+          : normalizedStudents.reduce((acc, curr) => acc + (curr.leave || 0), 0);
+        const overallAttended = res.totals.present + res.totals.late + halfDayTotal * 0.5;
+        const overallPercentage = res.totals.total > 0
+          ? Number(((overallAttended / res.totals.total) * 100).toFixed(1))
+          : 100;
+
+        setReport({
+          ...res,
+          overallPercentage,
+          totals: {
+            ...res.totals,
+            halfDay: halfDayTotal,
+            leave: leaveTotal,
+          },
+          students: normalizedStudents,
+        });
       } else if (activeStudent?.id) {
         const res = await attendanceService.getStudentAttendance(activeStudent.id, month);
-        setStudentAttendance(res);
+        const halfDay = (res.overallSummary.halfDay !== undefined && res.overallSummary.halfDay > 0)
+          ? res.overallSummary.halfDay
+          : (res.overallSummary.leave || 0);
+        const leave = (res.overallSummary.halfDay !== undefined && res.overallSummary.halfDay > 0)
+          ? res.overallSummary.leave
+          : 0;
+        const attended = res.overallSummary.present + res.overallSummary.late + halfDay * 0.5;
+        const percentage = res.overallSummary.totalMarked > 0
+          ? Number(((attended / res.overallSummary.totalMarked) * 100).toFixed(1))
+          : 100;
+        setStudentAttendance({
+          ...res,
+          overallSummary: {
+            ...res.overallSummary,
+            halfDay,
+            leave,
+            percentage,
+          },
+        });
       }
     } catch (err) {
       setError(getApiErrorMessage(err));
@@ -261,21 +314,18 @@ export const AttendancePage: React.FC = () => {
   // Helper to detect if a student has half day leave set and which session
   const getHalfDaySession = (remarks?: string | null, status?: AttendanceStatus): 'FN' | 'AN' | null => {
     const text = (remarks || '').toLowerCase();
-    if (text.includes('9:30') || text.includes('fn') || text.includes('morning')) return 'FN';
-    if (text.includes('12:30') || text.includes('an') || text.includes('afternoon') || text.includes('4:30')) return 'AN';
+    if (text.includes('12:30 to 4:30') || text.includes('afternoon') || text.includes('an') || text.includes('4:30')) return 'AN';
+    if (text.includes('9:30') || text.includes('morning') || text.includes('fn')) return 'FN';
     if (text.includes('half_day') || text.includes('half day')) return 'FN';
     if (status === 'LEAVE') return 'FN';
     return null;
   };
 
   const updateStudentStatus = (studentId: string, status: AttendanceStatus) => {
-    let nextRoster: AttendanceRosterItem[] = [];
-    setRoster((prev) => {
-      nextRoster = prev.map((r) =>
-        r.studentId === studentId ? { ...r, status, remarks: status === 'LEAVE' ? r.remarks : '' } : r,
-      );
-      return nextRoster;
-    });
+    const nextRoster = roster.map((r) =>
+      r.studentId === studentId ? { ...r, status, remarks: status === 'LEAVE' ? r.remarks : '' } : r,
+    );
+    setRoster(nextRoster);
 
     // Auto-save in background
     if (sectionId && date) {
@@ -294,27 +344,25 @@ export const AttendancePage: React.FC = () => {
   };
 
   const toggleHalfDay = (studentId: string, sessionTime: '9:30 to 12:30' | '12:30 to 4:30') => {
-    let nextRoster: AttendanceRosterItem[] = [];
-    setRoster((prev) => {
-      nextRoster = prev.map((stu) => {
-        if (stu.studentId !== studentId) return stu;
-        const currentSession = getHalfDaySession(stu.remarks, stu.status);
-        const targetCode = sessionTime === '9:30 to 12:30' ? 'FN' : 'AN';
+    const targetCode = sessionTime === '9:30 to 12:30' ? 'FN' : 'AN';
+    const nextRoster = roster.map((stu) => {
+      if (stu.studentId !== studentId) return stu;
+      const currentSession = getHalfDaySession(stu.remarks, stu.status);
 
-        if (currentSession === targetCode) {
-          // Unselect half day leave -> reset to PRESENT
-          return { ...stu, status: 'PRESENT' as AttendanceStatus, remarks: '' };
-        } else {
-          // Select half day leave
-          return {
-            ...stu,
-            status: 'LEAVE' as AttendanceStatus,
-            remarks: `HALF_DAY: ${sessionTime}`,
-          };
-        }
-      });
-      return nextRoster;
+      if (currentSession === targetCode) {
+        // Unselect half day leave -> reset to PRESENT
+        return { ...stu, status: 'PRESENT' as AttendanceStatus, remarks: '' };
+      } else {
+        // Select half day leave
+        return {
+          ...stu,
+          status: 'LEAVE' as AttendanceStatus,
+          remarks: `HALF_DAY: ${sessionTime}`,
+        };
+      }
     });
+
+    setRoster(nextRoster);
 
     // Auto-save in background to keep backend and daily marking in sync
     if (sectionId && date) {
@@ -327,6 +375,9 @@ export const AttendancePage: React.FC = () => {
             status: r.status,
             remarks: r.remarks || undefined,
           })),
+        })
+        .then(() => {
+          setAlreadySubmitted(true);
         })
         .catch(() => {});
     }
@@ -865,7 +916,14 @@ export const AttendancePage: React.FC = () => {
         )
       ) : tab === 'REPORT' && report ? (
         <>
-          <div className="grid-4" style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: 14,
+              marginBottom: 16,
+            }}
+          >
             <StatCard label="Overall Attendance" value={`${report.overallPercentage}%`} accent />
             <StatCard label="Present Entries" value={report.totals.present} />
             <StatCard label="Absent Entries" value={report.totals.absent} />
@@ -890,19 +948,26 @@ export const AttendancePage: React.FC = () => {
                   </span>
                 ),
               },
-              { key: 'l', header: 'Late / Leave', render: (s) => s.late + s.leave },
+              { key: 'l', header: 'Late / Full Leave', render: (s) => s.late + s.leave },
               { key: 'pct', header: 'Attendance %', render: (s) => <strong>{s.percentage}%</strong> },
             ]}
           />
         </>
       ) : studentAttendance ? (
         <>
-          <div className="grid-4" style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+              gap: 14,
+              marginBottom: 16,
+            }}
+          >
             <StatCard label="Overall Attendance" value={`${studentAttendance.overallSummary.percentage}%`} accent />
             <StatCard label="Present Days" value={studentAttendance.overallSummary.present} />
             <StatCard label="Absent Days" value={studentAttendance.overallSummary.absent} />
             <StatCard label="Half Day Leaves" value={studentAttendance.overallSummary.halfDay ?? 0} />
-            <StatCard label="Late / Leave" value={studentAttendance.overallSummary.late + studentAttendance.overallSummary.leave} />
+            <StatCard label="Late / Full Leave" value={studentAttendance.overallSummary.late + studentAttendance.overallSummary.leave} />
           </div>
           <MonthCalendar month={month} markers={calendarMarkers} />
         </>

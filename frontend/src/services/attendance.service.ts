@@ -37,7 +37,7 @@ export const attendanceService = {
     const { data } = await apiClient.get<{
       month: string;
       overallPercentage: number;
-      totals: { present: number; absent: number; late: number; leave: number; total: number };
+      totals: { present: number; absent: number; late: number; leave: number; halfDay?: number; total: number };
       students: Array<{
         studentId: string;
         fullName: string;
@@ -47,6 +47,7 @@ export const attendanceService = {
         absent: number;
         late: number;
         leave: number;
+        halfDay?: number;
         total: number;
         percentage: number;
       }>;
