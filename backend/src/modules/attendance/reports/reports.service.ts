@@ -2,15 +2,27 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { AttendanceStatus, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { assertSectionAccess, getMonthRange, resolveEffectiveSchoolId } from '@shared/utils';
+import { assertSectionAccess, getMonthRange, resolveEffectiveSchoolId, toDateOnly } from '@shared/utils';
 
 @Injectable()
 export class ReportsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getAttendanceReport(user: AuthUser, sectionId?: string, month?: string) {
+  async getAttendanceReport(user: AuthUser, sectionId?: string, month?: string, date?: string) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const { start, end } = getMonthRange(month);
+
+    let dateFilter: Record<string, unknown>;
+    let reportPeriodLabel: string;
+
+    if (date) {
+      const targetDate = toDateOnly(date);
+      dateFilter = { equals: targetDate };
+      reportPeriodLabel = date;
+    } else {
+      const { start, end } = getMonthRange(month);
+      dateFilter = { gte: start, lte: end };
+      reportPeriodLabel = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}`;
+    }
 
     if (sectionId) {
       await assertSectionAccess(this.prisma, user, sectionId);
@@ -18,7 +30,7 @@ export class ReportsService {
 
     const where: Record<string, unknown> = {
       schoolId,
-      date: { gte: start, lte: end },
+      date: dateFilter,
       ...(sectionId ? { sectionId } : {}),
     };
 
@@ -34,10 +46,22 @@ export class ReportsService {
         student: { select: { id: true, fullName: true, admissionNo: true, rollNo: true } },
         section: { include: { schoolClass: true } },
       },
-      orderBy: { date: 'asc' },
+      orderBy: [{ date: 'asc' }, { updatedAt: 'asc' }],
     });
 
-    const totals = { present: 0, absent: 0, late: 0, leave: 0, halfDay: 0, total: records.length };
+    // Ensure strictly one record per student per calendar day (keep latest updated record if duplicates exist)
+    const dailyStudentMap = new Map<string, (typeof records)[0]>();
+    for (const r of records) {
+      const dateStr = r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10);
+      const key = `${r.studentId}_${dateStr}`;
+      const prev = dailyStudentMap.get(key);
+      if (!prev || (r.updatedAt && prev.updatedAt && r.updatedAt >= prev.updatedAt)) {
+        dailyStudentMap.set(key, r);
+      }
+    }
+    const deduplicatedRecords = Array.from(dailyStudentMap.values());
+
+    const totals = { present: 0, absent: 0, late: 0, leave: 0, halfDay: 0, total: deduplicatedRecords.length };
     const byStudentMap = new Map<
       string,
       {
@@ -51,10 +75,13 @@ export class ReportsService {
         leave: number;
         halfDay: number;
         total: number;
+        absentDates: string[];
+        halfDayDates: string[];
       }
     >();
 
-    for (const r of records) {
+    for (const r of deduplicatedRecords) {
+      const dateStr = r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10);
       const remarksLower = (r.remarks || '').toLowerCase();
       const isHalfDay =
         !remarksLower.includes('full') &&
@@ -83,13 +110,23 @@ export class ReportsService {
         leave: 0,
         halfDay: 0,
         total: 0,
+        absentDates: [],
+        halfDayDates: [],
       };
       existing.total += 1;
-      if (isHalfDay) existing.halfDay += 1;
-      else if (r.status === AttendanceStatus.PRESENT) existing.present += 1;
-      else if (r.status === AttendanceStatus.ABSENT) existing.absent += 1;
-      else if (r.status === AttendanceStatus.LATE) existing.late += 1;
-      else if (r.status === AttendanceStatus.LEAVE) existing.leave += 1;
+      if (isHalfDay) {
+        existing.halfDay += 1;
+        existing.halfDayDates.push(dateStr);
+      } else if (r.status === AttendanceStatus.PRESENT) {
+        existing.present += 1;
+      } else if (r.status === AttendanceStatus.ABSENT) {
+        existing.absent += 1;
+        existing.absentDates.push(dateStr);
+      } else if (r.status === AttendanceStatus.LATE) {
+        existing.late += 1;
+      } else if (r.status === AttendanceStatus.LEAVE) {
+        existing.leave += 1;
+      }
       byStudentMap.set(r.studentId, existing);
     }
 
@@ -98,7 +135,8 @@ export class ReportsService {
       totals.total > 0 ? Number(((overallAttended / totals.total) * 100).toFixed(1)) : 100;
 
     return {
-      month: `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}`,
+      month: reportPeriodLabel,
+      date: date || undefined,
       overallPercentage,
       totals,
       students: Array.from(byStudentMap.values()).map((s) => {

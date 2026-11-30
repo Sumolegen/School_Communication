@@ -12,7 +12,8 @@ export class ReportsController {
     @CurrentUser() user: AuthUser,
     @Query('sectionId') sectionId?: string,
     @Query('month') month?: string,
+    @Query('date') date?: string,
   ) {
-    return this.reportsService.getAttendanceReport(user, sectionId, month);
+    return this.reportsService.getAttendanceReport(user, sectionId, month, date);
   }
 }
