@@ -26,6 +26,7 @@ export interface StudentAttendanceResponse {
     absent: number;
     late: number;
     leave: number;
+    halfDay?: number;
     totalMarked: number;
     percentage: number;
   };

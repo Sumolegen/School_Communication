@@ -37,7 +37,7 @@ export class ReportsService {
       orderBy: { date: 'asc' },
     });
 
-    const totals = { present: 0, absent: 0, late: 0, leave: 0, total: records.length };
+    const totals = { present: 0, absent: 0, late: 0, leave: 0, halfDay: 0, total: records.length };
     const byStudentMap = new Map<
       string,
       {
@@ -49,12 +49,18 @@ export class ReportsService {
         absent: number;
         late: number;
         leave: number;
+        halfDay: number;
         total: number;
       }
     >();
 
     for (const r of records) {
-      if (r.status === AttendanceStatus.PRESENT) totals.present += 1;
+      const isHalfDay =
+        r.remarks?.includes('HALF_DAY') ||
+        (r.status === AttendanceStatus.LEAVE && (r.remarks?.includes('12:30') || r.remarks?.includes('Half Day')));
+
+      if (isHalfDay) totals.halfDay += 1;
+      else if (r.status === AttendanceStatus.PRESENT) totals.present += 1;
       else if (r.status === AttendanceStatus.ABSENT) totals.absent += 1;
       else if (r.status === AttendanceStatus.LATE) totals.late += 1;
       else if (r.status === AttendanceStatus.LEAVE) totals.leave += 1;
@@ -68,27 +74,33 @@ export class ReportsService {
         absent: 0,
         late: 0,
         leave: 0,
+        halfDay: 0,
         total: 0,
       };
       existing.total += 1;
-      if (r.status === AttendanceStatus.PRESENT) existing.present += 1;
+      if (isHalfDay) existing.halfDay += 1;
+      else if (r.status === AttendanceStatus.PRESENT) existing.present += 1;
       else if (r.status === AttendanceStatus.ABSENT) existing.absent += 1;
       else if (r.status === AttendanceStatus.LATE) existing.late += 1;
       else if (r.status === AttendanceStatus.LEAVE) existing.leave += 1;
       byStudentMap.set(r.studentId, existing);
     }
 
+    const overallAttended = totals.present + totals.late + totals.halfDay * 0.5;
     const overallPercentage =
-      totals.total > 0 ? Number((((totals.present + totals.late) / totals.total) * 100).toFixed(1)) : 100;
+      totals.total > 0 ? Number(((overallAttended / totals.total) * 100).toFixed(1)) : 100;
 
     return {
       month: `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}`,
       overallPercentage,
       totals,
-      students: Array.from(byStudentMap.values()).map((s) => ({
-        ...s,
-        percentage: s.total > 0 ? Number((((s.present + s.late) / s.total) * 100).toFixed(1)) : 100,
-      })),
+      students: Array.from(byStudentMap.values()).map((s) => {
+        const studentAttended = s.present + s.late + s.halfDay * 0.5;
+        return {
+          ...s,
+          percentage: s.total > 0 ? Number(((studentAttended / s.total) * 100).toFixed(1)) : 100,
+        };
+      }),
     };
   }
 }

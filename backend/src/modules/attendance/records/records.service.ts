@@ -142,7 +142,7 @@ export class RecordsService {
           academicYearId: student.academicYearId,
           studentId: student.id,
         },
-        select: { status: true },
+        select: { status: true, remarks: true },
       }),
       this.prisma.event.findMany({
         where: {
@@ -154,16 +154,21 @@ export class RecordsService {
       }),
     ]);
 
-    const summary = { present: 0, absent: 0, late: 0, leave: 0 };
+    const summary = { present: 0, absent: 0, late: 0, leave: 0, halfDay: 0 };
     for (const r of overallRecords) {
-      if (r.status === AttendanceStatus.PRESENT) summary.present += 1;
+      const isHalfDay =
+        r.remarks?.includes('HALF_DAY') ||
+        (r.status === AttendanceStatus.LEAVE && (r.remarks?.includes('12:30') || r.remarks?.includes('Half Day')));
+
+      if (isHalfDay) summary.halfDay += 1;
+      else if (r.status === AttendanceStatus.PRESENT) summary.present += 1;
       else if (r.status === AttendanceStatus.ABSENT) summary.absent += 1;
       else if (r.status === AttendanceStatus.LATE) summary.late += 1;
       else if (r.status === AttendanceStatus.LEAVE) summary.leave += 1;
     }
 
     const totalMarked = overallRecords.length;
-    const attendedDays = summary.present + summary.late;
+    const attendedDays = summary.present + summary.late + summary.halfDay * 0.5;
     const percentage = totalMarked > 0 ? Number(((attendedDays / totalMarked) * 100).toFixed(1)) : 100;
 
     return {
