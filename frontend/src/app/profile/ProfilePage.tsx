@@ -3,6 +3,7 @@ import { Phone, ShieldAlert, User } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { FormField } from '@/components/forms/FormField';
+import { PasswordInput } from '@/components/forms/PasswordInput';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { ROLE_LABELS } from '@/constants';
 import { useAuth, useNotifications } from '@/hooks';
@@ -70,9 +71,7 @@ export const ProfilePage: React.FC = () => {
             <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </FormField>
           <FormField label="Change PIN / Password (optional)">
-            <input
-              className="input"
-              type="password"
+            <PasswordInput
               value={newPin}
               onChange={(e) => setNewPin(e.target.value)}
               placeholder="Leave blank to keep current PIN/password"

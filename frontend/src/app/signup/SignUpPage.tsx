@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, GraduationCap, ShieldCheck, UserCheck, UserPlus, Users } from 'lucide-react';
 import { Button } from '@/components/common/Button';
+import { PasswordInput } from '@/components/forms/PasswordInput';
 import { ROUTES, UI_STRINGS } from '@/constants';
 import { useAuth, useNotifications } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
@@ -137,7 +138,6 @@ export const SignUpPage: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-<<<<<<< HEAD
         padding: '12px 16px',
         boxSizing: 'border-box',
         overflowY: 'auto',
@@ -156,13 +156,6 @@ export const SignUpPage: React.FC = () => {
       >
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-=======
-        padding: 20,
-      }}
-    >
-      <div className="card" style={{ width: '100%', maxWidth: 460, padding: 28, boxShadow: 'var(--shadow-lg)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
->>>>>>> origin/sumathi
           <img
             src={schoolPreview.logoUrl || '/default-school-logo.svg'}
             alt={schoolPreview.name}
@@ -351,17 +344,17 @@ export const SignUpPage: React.FC = () => {
                   <span>PIN / Password (Min 4) <span style={{ color: 'var(--danger-text)' }}>*</span></span>
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <input
+                  <PasswordInput
                     className="signup-input"
-                    type="password"
+                    iconSize={15}
                     value={pinOrPassword}
                     onChange={(e) => setPinOrPassword(e.target.value)}
                     placeholder="PIN / Password"
                     required
                   />
-                  <input
+                  <PasswordInput
                     className="signup-input"
-                    type="password"
+                    iconSize={15}
                     value={confirmPin}
                     onChange={(e) => setConfirmPin(e.target.value)}
                     placeholder="Confirm PIN"
@@ -460,17 +453,17 @@ export const SignUpPage: React.FC = () => {
                   <span>Admin Password (Min 4) <span style={{ color: 'var(--danger-text)' }}>*</span></span>
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <input
+                  <PasswordInput
                     className="signup-input"
-                    type="password"
+                    iconSize={15}
                     value={adminPassword}
                     onChange={(e) => setAdminPassword(e.target.value)}
                     placeholder="Password"
                     required
                   />
-                  <input
+                  <PasswordInput
                     className="signup-input"
-                    type="password"
+                    iconSize={15}
                     value={confirmAdminPassword}
                     onChange={(e) => setConfirmAdminPassword(e.target.value)}
                     placeholder="Confirm"

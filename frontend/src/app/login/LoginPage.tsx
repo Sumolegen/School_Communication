@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { KeyRound, ShieldCheck, Smartphone } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { FormField } from '@/components/forms/FormField';
+import { PasswordInput } from '@/components/forms/PasswordInput';
 import { ROUTES, UI_STRINGS } from '@/constants';
 import { useAuth, useNotifications } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
@@ -204,9 +205,7 @@ export const LoginPage: React.FC = () => {
           {mode === 'PIN' ? (
             <>
               <FormField label="PIN / Password" required>
-                <input
-                  className="input"
-                  type="password"
+                <PasswordInput
                   value={pinOrPassword}
                   onChange={(e) => setPinOrPassword(e.target.value)}
                   placeholder="Enter your PIN or password"
