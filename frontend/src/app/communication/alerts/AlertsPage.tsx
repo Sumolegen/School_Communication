@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { StatusPill } from '@/components/common/StatusPill';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -26,6 +26,7 @@ export const AlertsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingAlert, setEditingAlert] = useState<AnnouncementItem | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [targetScope, setTargetScope] = useState<TargetScope>(
@@ -34,6 +35,8 @@ export const AlertsPage: React.FC = () => {
   const [sectionIds, setSectionIds] = useState<string[]>([]);
 
   const canPublish = hasPermission('ALERT_PUBLISH');
+  const canModifyAlert = (alert: AnnouncementItem) =>
+    canPublish && (user?.role !== 'TEACHER' || alert.createdBy?.id === user.id);
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
@@ -56,21 +59,61 @@ export const AlertsPage: React.FC = () => {
     void loadAlerts();
   }, [loadAlerts]);
 
+  const openCreateModal = () => {
+    setEditingAlert(null);
+    setTitle('');
+    setBody('');
+    setTargetScope(user?.role === 'TEACHER' ? 'CLASS_SECTION' : 'ENTIRE_SCHOOL');
+    setSectionIds([]);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (alert: AnnouncementItem) => {
+    setEditingAlert(alert);
+    setTitle(alert.title);
+    setBody(alert.body);
+    setTargetScope(alert.targetScope);
+    setSectionIds((alert.targets ?? []).map((t) => t.section?.id).filter((id): id is string => Boolean(id)));
+    setModalOpen(true);
+  };
+
   const handleSendAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await communicationService.createAlert({
-        title,
-        body,
-        priority: 'URGENT',
-        targetScope,
-        sectionIds: targetScope === 'CLASS_SECTION' ? sectionIds : undefined,
-      });
-      showToast('success', 'Urgent school alert dispatched.');
+      if (editingAlert) {
+        await communicationService.updateAlert(editingAlert.id, {
+          title,
+          body,
+          targetScope,
+          sectionIds: targetScope === 'CLASS_SECTION' ? sectionIds : [],
+        });
+        showToast('success', 'Urgent school alert updated.');
+      } else {
+        await communicationService.createAlert({
+          title,
+          body,
+          priority: 'URGENT',
+          targetScope,
+          sectionIds: targetScope === 'CLASS_SECTION' ? sectionIds : undefined,
+        });
+        showToast('success', 'Urgent school alert dispatched.');
+      }
       setModalOpen(false);
+      setEditingAlert(null);
       setTitle('');
       setBody('');
       setSectionIds([]);
+      await loadAlerts();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDeleteAlert = async (alert: AnnouncementItem) => {
+    if (!window.confirm(`Delete alert "${alert.title}"?`)) return;
+    try {
+      await communicationService.deleteAlert(alert.id);
+      showToast('success', 'Alert deleted.');
       await loadAlerts();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -84,7 +127,7 @@ export const AlertsPage: React.FC = () => {
         subtitle="Emergency notices, sudden holiday alerts, bus delays, and urgent updates"
         actions={
           canPublish && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Send Urgent Alert
             </Button>
           )
@@ -106,7 +149,31 @@ export const AlertsPage: React.FC = () => {
                   <AlertTriangle size={18} color="#dc2626" />
                   <strong style={{ color: '#991b1b', fontSize: '1.05rem' }}>{alert.title}</strong>
                 </div>
-                <StatusPill status={alert.priority} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <StatusPill status={alert.priority} />
+                  {canModifyAlert(alert) && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Edit Alert"
+                        aria-label={`Edit ${alert.title}`}
+                        onClick={() => openEditModal(alert)}
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Delete Alert"
+                        aria-label={`Delete ${alert.title}`}
+                        onClick={() => handleDeleteAlert(alert)}
+                      >
+                        <Trash2 size={14} color="#dc2626" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
               <p style={{ margin: '10px 0 6px', color: 'var(--text-primary)' }}>{alert.body}</p>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
@@ -117,7 +184,14 @@ export const AlertsPage: React.FC = () => {
         </div>
       )}
 
-      <Modal open={modalOpen} title="Dispatch Urgent School Alert" onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        title={editingAlert ? 'Edit Urgent School Alert' : 'Dispatch Urgent School Alert'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingAlert(null);
+        }}
+      >
         <form onSubmit={handleSendAlert}>
           <FormField label="Alert Title" required>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Rain Holiday Declared Today" required />

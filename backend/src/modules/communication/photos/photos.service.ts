@@ -1,9 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { assertSectionAccess, getStudentOrParentSectionIds, resolveEffectiveSchoolId, toDateOnly } from '@shared/utils';
-import { AddPhotosToAlbumDto, CreatePhotoAlbumDto } from './photos.dto';
+import { AddPhotosToAlbumDto, CreatePhotoAlbumDto, UpdatePhotoAlbumDto } from './photos.dto';
 
 @Injectable()
 export class PhotosService {
@@ -95,10 +95,65 @@ export class PhotosService {
     });
   }
 
+  async updateAlbum(id: string, dto: UpdatePhotoAlbumDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.photoAlbum.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Photo album not found.');
+    if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
+      throw new ForbiddenException('Teachers may only edit photo albums they created.');
+    }
+    if (dto.sectionId) {
+      await assertSectionAccess(this.prisma, user, dto.sectionId);
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.photoAlbum.update({
+        where: { id },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+          ...(dto.eventDate !== undefined ? { eventDate: toDateOnly(dto.eventDate) } : {}),
+          ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
+        },
+      });
+
+      if (dto.photos !== undefined) {
+        await tx.photoItem.deleteMany({ where: { albumId: id, schoolId } });
+        if (dto.photos.length > 0) {
+          await tx.photoItem.createMany({
+            data: dto.photos.map((p) => ({
+              schoolId,
+              albumId: id,
+              fileId: p.fileId,
+              caption: p.caption ?? null,
+            })),
+          });
+        }
+      }
+
+      return tx.photoAlbum.findUnique({
+        where: { id },
+        include: {
+          section: { include: { schoolClass: true } },
+          createdBy: { select: { id: true, fullName: true } },
+          photos: {
+            include: {
+              file: { select: { id: true, originalName: true, mimeType: true, publicUrl: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      });
+    });
+  }
+
   async removeAlbum(id: string, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.photoAlbum.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Photo album not found.');
+    if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
+      throw new ForbiddenException('Teachers may only delete photo albums they created.');
+    }
     await this.prisma.photoAlbum.delete({ where: { id } });
     return { deleted: true, id };
   }

@@ -19,7 +19,7 @@ export interface AnnouncementItem {
   targetScope: TargetScope;
   publishedAt: string;
   isRead: boolean;
-  createdBy?: { fullName: string; role?: { code: string; name: string } };
+  createdBy?: { id?: string; fullName: string; role?: { code: string; name: string } };
   attachmentFile?: FileMeta | null;
   targets?: Array<{
     section?: { id: string; name: string; schoolClass?: { name: string } } | null;
@@ -36,7 +36,7 @@ export interface HomeworkItem {
   externalLinks: Array<{ label: string; url: string }>;
   section?: { id: string; name: string; schoolClass?: { name: string } };
   subject?: { id: string; name: string; code: string };
-  teacher?: { user: { fullName: string } };
+  teacher?: { user: { id?: string; fullName: string } };
   attachments?: Array<{ id: string; file: FileMeta }>;
 }
 
@@ -48,7 +48,8 @@ export interface EventItem {
   eventDate: string;
   endDate?: string | null;
   targetScope: TargetScope;
-  section?: { name: string; schoolClass?: { name: string } } | null;
+  sectionId?: string | null;
+  section?: { id?: string; name: string; schoolClass?: { name: string } } | null;
 }
 
 export interface NotificationItem {
@@ -70,9 +71,10 @@ export interface CircularItem {
   description?: string | null;
   circularDate: string;
   targetScope: TargetScope;
+  sectionId?: string | null;
   file: FileMeta;
-  section?: { name: string; schoolClass?: { name: string } } | null;
-  publishedBy?: { fullName: string };
+  section?: { id?: string; name: string; schoolClass?: { name: string } } | null;
+  publishedBy?: { id?: string; fullName: string };
 }
 
 export interface PhotoAlbumItem {
@@ -80,7 +82,9 @@ export interface PhotoAlbumItem {
   title: string;
   description?: string | null;
   eventDate: string;
-  section?: { name: string; schoolClass?: { name: string } } | null;
+  sectionId?: string | null;
+  section?: { id?: string; name: string; schoolClass?: { name: string } } | null;
+  createdBy?: { id?: string; fullName: string };
   photos: Array<{ id: string; caption?: string | null; file: FileMeta }>;
 }
 
@@ -89,8 +93,9 @@ export interface ClassUpdateItem {
   title: string;
   content: string;
   createdAt: string;
-  section?: { name: string; schoolClass?: { name: string } };
-  teacher?: { user: { fullName: string } };
+  sectionId?: string;
+  section?: { id?: string; name: string; schoolClass?: { name: string } };
+  teacher?: { user: { id?: string; fullName: string } };
   attachmentFile?: FileMeta | null;
 }
 

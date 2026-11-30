@@ -39,3 +39,35 @@ export class AssessmentsQueryDto {
   @IsUUID()
   subjectId?: string;
 }
+
+export class UpdateAssessmentDto {
+  @IsOptional()
+  @IsUUID()
+  examTermId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  subjectId?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  maxMarks?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  passMarks?: number;
+
+  @IsOptional()
+  @IsDateOnlyString()
+  examDate?: string;
+}

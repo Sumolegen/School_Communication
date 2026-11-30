@@ -31,6 +31,7 @@ export class ReportsService {
     const where: Record<string, unknown> = {
       schoolId,
       date: dateFilter,
+      student: { isActive: true },
       ...(sectionId ? { sectionId } : {}),
     };
 

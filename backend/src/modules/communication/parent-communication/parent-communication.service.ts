@@ -15,16 +15,22 @@ export class ParentCommunicationService {
 
   async listThreads(user: AuthUser, studentId?: string) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const where: Record<string, unknown> = { schoolId };
+    const where: Record<string, unknown> = { schoolId, student: { isActive: true } };
 
     if (user.role === RoleCode.PARENT) {
       where.parentUserId = user.userId;
       if (studentId) {
         await assertStudentAccess(this.prisma, user, studentId);
         where.studentId = studentId;
+      } else {
+        where.studentId = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
       }
     } else if (user.role === RoleCode.TEACHER) {
       where.teacherUserId = user.userId;
+      where.student = {
+        isActive: true,
+        sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] },
+      };
     } else if (user.role === RoleCode.STUDENT) {
       where.studentId = user.studentId ?? '__none__';
     }
@@ -77,16 +83,24 @@ export class ParentCommunicationService {
     const thread = await this.prisma.messageThread.findFirst({
       where: { id: threadId, schoolId },
       include: {
-        student: { select: { id: true, fullName: true, admissionNo: true } },
+        student: { select: { id: true, fullName: true, admissionNo: true, sectionId: true, isActive: true } },
         parentUser: { select: { id: true, fullName: true } },
         teacherUser: { select: { id: true, fullName: true } },
       },
     });
-    if (!thread) throw new NotFoundException('Message thread not found.');
+    if (!thread || thread.student.isActive === false) {
+      throw new NotFoundException('Message thread not found.');
+    }
 
     const isParticipant = thread.parentUserId === user.userId || thread.teacherUserId === user.userId;
     if (!isParticipant && user.role !== RoleCode.SCHOOL_ADMIN && user.role !== RoleCode.SUPER_ADMIN) {
       throw new ForbiddenException('You are not a participant in this conversation thread.');
+    }
+    if (user.role === RoleCode.PARENT && !user.linkedStudentIds.includes(thread.studentId)) {
+      throw new ForbiddenException('You are no longer linked to this student.');
+    }
+    if (user.role === RoleCode.TEACHER && !user.assignedSectionIds.includes(thread.student.sectionId)) {
+      throw new ForbiddenException('You are no longer assigned to this student’s class.');
     }
 
     const messages = await this.prisma.message.findMany({
@@ -123,17 +137,27 @@ export class ParentCommunicationService {
       if (!targetStudentId) return [];
       const student = await assertStudentAccess(this.prisma, user, targetStudentId);
 
-      const assignments = await this.prisma.staffAssignment.findMany({
-        where: { schoolId, sectionId: student.sectionId },
-        include: {
-          staff: {
-            include: {
-              user: { select: { id: true, fullName: true } },
+      const [assignments, section] = await Promise.all([
+        this.prisma.staffAssignment.findMany({
+          where: { schoolId, sectionId: student.sectionId, staff: { isActive: true } },
+          include: {
+            staff: {
+              include: {
+                user: { select: { id: true, fullName: true } },
+              },
+            },
+            subject: { select: { id: true, name: true } },
+          },
+        }),
+        this.prisma.section.findUnique({
+          where: { id: student.sectionId },
+          include: {
+            classTeacher: {
+              include: { user: { select: { id: true, fullName: true } } },
             },
           },
-          subject: { select: { id: true, name: true } },
-        },
-      });
+        }),
+      ]);
 
       const teacherMap = new Map<string, { userId: string; fullName: string; designation: string; subjects: string[] }>();
       for (const a of assignments) {
@@ -147,6 +171,18 @@ export class ParentCommunicationService {
         if (a.subject) entry.subjects.push(a.subject.name);
         else if (a.isClassTeacher) entry.subjects.push('Class Teacher');
         teacherMap.set(key, entry);
+      }
+      if (section?.classTeacher?.isActive) {
+        const ct = section.classTeacher;
+        const key = ct.user.id;
+        if (!teacherMap.has(key)) {
+          teacherMap.set(key, {
+            userId: ct.user.id,
+            fullName: ct.user.fullName,
+            designation: ct.designation,
+            subjects: ['Class Teacher'],
+          });
+        }
       }
       return Array.from(teacherMap.values());
     }
@@ -276,6 +312,7 @@ export class ParentCommunicationService {
       if (!isParticipant) {
         throw new ForbiddenException('You cannot post into this conversation thread.');
       }
+      await assertStudentAccess(this.prisma, user, thread.studentId);
     }
 
     const receiverUserId =

@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put } from '@nestjs/common';
 import { CurrentUser } from '@shared/decorators/current-user.decorator';
 import { RequirePermissions } from '@shared/decorators/permissions.decorator';
 import { Roles } from '@shared/decorators/roles.decorator';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
+import { ParseUuidPipe } from '@shared/pipes/parse-uuid.pipe';
 import { BulkGradeScaleDto, GradeScaleDto } from './grades.dto';
 import { GradesService } from './grades.service';
 
@@ -28,5 +29,12 @@ export class GradesController {
   @Put('bulk')
   replaceBulk(@Body() dto: BulkGradeScaleDto, @CurrentUser() user: AuthUser) {
     return this.gradesService.replaceBulk(dto, user);
+  }
+
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @RequirePermissions('EXAM_MANAGE')
+  @Delete(':id')
+  remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.gradesService.remove(id, user);
   }
 }

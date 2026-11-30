@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Calendar as CalendarIcon, List, Plus } from 'lucide-react';
+import { Calendar as CalendarIcon, List, Pencil, Plus, Trash2 } from 'lucide-react';
 import { MonthCalendar } from '@/components/calendars/MonthCalendar';
 import { Button } from '@/components/common/Button';
 import { StatusPill } from '@/components/common/StatusPill';
@@ -29,6 +29,7 @@ export const EventsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<EventItem | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [eventType, setEventType] = useState<EventType>('EVENT');
@@ -55,19 +56,59 @@ export const EventsPage: React.FC = () => {
     void loadEvents();
   }, [loadEvents]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingEvent(null);
+    setTitle('');
+    setDescription('');
+    setEventType('EVENT');
+    setEventDate(todayIsoDate());
+    setModalOpen(true);
+  };
+
+  const openEditModal = (ev: EventItem) => {
+    setEditingEvent(ev);
+    setTitle(ev.title);
+    setDescription(ev.description ?? '');
+    setEventType(ev.eventType);
+    setEventDate(ev.eventDate.slice(0, 10));
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await communicationService.createEvent({
-        title,
-        description: description || undefined,
-        eventType,
-        eventDate,
-      });
-      showToast('success', 'Calendar event added.');
+      if (editingEvent) {
+        await communicationService.updateEvent(editingEvent.id, {
+          title,
+          description: description || '',
+          eventType,
+          eventDate,
+        });
+        showToast('success', 'Calendar event updated.');
+      } else {
+        await communicationService.createEvent({
+          title,
+          description: description || undefined,
+          eventType,
+          eventDate,
+        });
+        showToast('success', 'Calendar event added.');
+      }
       setModalOpen(false);
+      setEditingEvent(null);
       setTitle('');
       setDescription('');
+      await loadEvents();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (ev: EventItem) => {
+    if (!window.confirm(`Delete event "${ev.title}"?`)) return;
+    try {
+      await communicationService.deleteEvent(ev.id);
+      showToast('success', 'Calendar event deleted.');
       await loadEvents();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -100,7 +141,7 @@ export const EventsPage: React.FC = () => {
               <List size={16} /> List
             </Button>
             {canManage && (
-              <Button variant="accent" onClick={() => setModalOpen(true)}>
+              <Button variant="accent" onClick={openCreateModal}>
                 <Plus size={16} /> Add Event
               </Button>
             )}
@@ -129,14 +170,26 @@ export const EventsPage: React.FC = () => {
           {events.length > 0 && (
             <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               {events.map((ev) => (
-                <div key={ev.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div key={ev.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <div>
                     <strong>{ev.title}</strong>
                     <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                       {formatDate(ev.eventDate)} {ev.description ? `• ${ev.description}` : ''}
                     </div>
                   </div>
-                  <StatusPill status={ev.eventType} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <StatusPill status={ev.eventType} />
+                    {canManage && (
+                      <>
+                        <Button size="sm" variant="outline" title="Edit Event" aria-label={`Edit ${ev.title}`} onClick={() => openEditModal(ev)}>
+                          <Pencil size={14} />
+                        </Button>
+                        <Button size="sm" variant="outline" title="Delete Event" aria-label={`Delete ${ev.title}`} onClick={() => handleDelete(ev)}>
+                          <Trash2 size={14} color="#dc2626" />
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -147,21 +200,40 @@ export const EventsPage: React.FC = () => {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {events.map((ev) => (
-            <div key={ev.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div key={ev.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <div>
                 <strong style={{ fontSize: '1.02rem' }}>{ev.title}</strong>
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                   {formatDate(ev.eventDate)} {ev.description ? `— ${ev.description}` : ''}
                 </div>
               </div>
-              <StatusPill status={ev.eventType} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <StatusPill status={ev.eventType} />
+                {canManage && (
+                  <>
+                    <Button size="sm" variant="outline" title="Edit Event" aria-label={`Edit ${ev.title}`} onClick={() => openEditModal(ev)}>
+                      <Pencil size={14} />
+                    </Button>
+                    <Button size="sm" variant="outline" title="Delete Event" aria-label={`Delete ${ev.title}`} onClick={() => handleDelete(ev)}>
+                      <Trash2 size={14} color="#dc2626" />
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
           ))}
         </div>
       )}
 
-      <Modal open={modalOpen} title="Add School Event / Holiday" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate}>
+      <Modal
+        open={modalOpen}
+        title={editingEvent ? 'Edit School Event / Holiday' : 'Add School Event / Holiday'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingEvent(null);
+        }}
+      >
+        <form onSubmit={handleSave}>
           <FormField label="Event Title" required>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />
           </FormField>

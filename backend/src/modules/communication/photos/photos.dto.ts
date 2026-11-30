@@ -39,3 +39,27 @@ export class AddPhotosToAlbumDto {
   @Type(() => PhotoEntryDto)
   photos!: PhotoEntryDto[];
 }
+
+export class UpdatePhotoAlbumDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsDateOnlyString()
+  eventDate?: string;
+
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PhotoEntryDto)
+  photos?: PhotoEntryDto[];
+}

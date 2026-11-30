@@ -15,6 +15,7 @@ export class AttendancePerformanceService {
     const where: Record<string, unknown> = {
       schoolId,
       date: { gte: start, lte: end },
+      student: { isActive: true },
     };
 
     if (user.role === RoleCode.TEACHER) {
@@ -23,13 +24,21 @@ export class AttendancePerformanceService {
       where.studentId = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
     }
 
-    const records = await this.prisma.attendanceRecord.findMany({
+    const rawRecords = await this.prisma.attendanceRecord.findMany({
       where,
       include: {
         section: { include: { schoolClass: true } },
       },
-      orderBy: { date: 'asc' },
+      orderBy: [{ date: 'asc' }, { updatedAt: 'asc' }],
     });
+
+    // Keep strictly the latest attendance record per student per day
+    const latestDailyMap = new Map<string, (typeof rawRecords)[0]>();
+    for (const r of rawRecords) {
+      const dateKey = r.date.toISOString().split('T')[0];
+      latestDailyMap.set(`${r.studentId}_${dateKey}`, r);
+    }
+    const records = Array.from(latestDailyMap.values());
 
     const sectionStats = new Map<
       string,

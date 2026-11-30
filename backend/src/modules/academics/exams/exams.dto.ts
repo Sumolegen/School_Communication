@@ -19,3 +19,21 @@ export class CreateExamTermDto {
   @IsUUID()
   academicYearId?: string;
 }
+
+export class UpdateExamTermDto {
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsEnum(ExamTermType)
+  termType?: ExamTermType;
+
+  @IsOptional()
+  @IsDateOnlyString()
+  startDate?: string;
+
+  @IsOptional()
+  @IsDateOnlyString()
+  endDate?: string;
+}

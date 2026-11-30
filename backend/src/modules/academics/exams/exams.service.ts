@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '@config/prisma.service';
 import { AuthUser } from '@shared/interfaces';
 import { resolveEffectiveSchoolId, toDateOnly } from '@shared/utils';
-import { CreateExamTermDto } from './exams.dto';
+import { CreateExamTermDto, UpdateExamTermDto } from './exams.dto';
 
 @Injectable()
 export class ExamsService {
@@ -46,6 +46,28 @@ export class ExamsService {
         termType: dto.termType,
         startDate,
         endDate,
+      },
+    });
+  }
+
+  async update(id: string, dto: UpdateExamTermDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.examTerm.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Exam term not found.');
+
+    const startDate = dto.startDate ? toDateOnly(dto.startDate) : existing.startDate;
+    const endDate = dto.endDate ? toDateOnly(dto.endDate) : existing.endDate;
+    if (endDate < startDate) {
+      throw new BadRequestException('Exam term endDate must be on or after startDate.');
+    }
+
+    return this.prisma.examTerm.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
+        ...(dto.termType !== undefined ? { termType: dto.termType } : {}),
+        ...(dto.startDate !== undefined ? { startDate } : {}),
+        ...(dto.endDate !== undefined ? { endDate } : {}),
       },
     });
   }

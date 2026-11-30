@@ -2,8 +2,15 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { assertSectionAccess, getStudentOrParentSectionIds, resolveEffectiveSchoolId, toDateOnly } from '@shared/utils';
-import { AssessmentsQueryDto, CreateAssessmentDto } from './assessments.dto';
+import {
+  assertSectionAccess,
+  calculatePercentage,
+  getStudentOrParentSectionIds,
+  resolveEffectiveSchoolId,
+  resolveGrade,
+  toDateOnly,
+} from '@shared/utils';
+import { AssessmentsQueryDto, CreateAssessmentDto, UpdateAssessmentDto } from './assessments.dto';
 
 @Injectable()
 export class AssessmentsService {
@@ -74,5 +81,70 @@ export class AssessmentsService {
         subject: true,
       },
     });
+  }
+
+  async update(id: string, dto: UpdateAssessmentDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.assessment.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Assessment not found in this school.');
+
+    const targetSectionId = dto.sectionId ?? existing.sectionId;
+    const targetSubjectId = dto.subjectId ?? existing.subjectId;
+    await assertSectionAccess(this.prisma, user, targetSectionId, targetSubjectId);
+
+    const nextMax = dto.maxMarks ?? existing.maxMarks;
+    const nextPass = dto.passMarks ?? existing.passMarks;
+    if (nextPass > nextMax) {
+      throw new BadRequestException('passMarks cannot exceed maxMarks.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.assessment.update({
+        where: { id },
+        data: {
+          ...(dto.examTermId !== undefined ? { examTermId: dto.examTermId } : {}),
+          ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
+          ...(dto.subjectId !== undefined ? { subjectId: dto.subjectId } : {}),
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.maxMarks !== undefined ? { maxMarks: dto.maxMarks } : {}),
+          ...(dto.passMarks !== undefined ? { passMarks: dto.passMarks } : {}),
+          ...(dto.examDate !== undefined ? { examDate: toDateOnly(dto.examDate) } : {}),
+        },
+        include: {
+          examTerm: true,
+          section: { include: { schoolClass: true } },
+          subject: true,
+          _count: { select: { marks: true } },
+        },
+      });
+
+      if (dto.maxMarks !== undefined || dto.passMarks !== undefined) {
+        const [gradeScales, marks] = await Promise.all([
+          tx.gradeScale.findMany({ where: { schoolId } }),
+          tx.examMark.findMany({ where: { schoolId, assessmentId: id } }),
+        ]);
+
+        for (const m of marks) {
+          const percentage = calculatePercentage(m.marksObtained, nextMax);
+          const grade = resolveGrade(percentage, gradeScales);
+          const isPassed = m.marksObtained >= nextPass;
+          await tx.examMark.update({
+            where: { id: m.id },
+            data: { percentage, grade, isPassed },
+          });
+        }
+      }
+
+      return updated;
+    });
+  }
+
+  async remove(id: string, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.assessment.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Assessment not found in this school.');
+    await assertSectionAccess(this.prisma, user, existing.sectionId, existing.subjectId);
+    await this.prisma.assessment.delete({ where: { id } });
+    return { deleted: true, id };
   }
 }

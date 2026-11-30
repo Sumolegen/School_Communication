@@ -22,6 +22,7 @@ export class ProfilesService {
 
     const where: Record<string, unknown> = {
       schoolId,
+      isActive: true,
       ...(query.sectionId ? { sectionId: query.sectionId } : {}),
       ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
       ...(query.search
@@ -212,25 +213,41 @@ export class ProfilesService {
       if (!section) throw new NotFoundException('Target section not found in this school.');
     }
 
-    return this.prisma.studentProfile.update({
-      where: { id },
-      data: {
-        ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
-        ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
-        ...(dto.dateOfBirth !== undefined ? { dateOfBirth: toDateOnly(dto.dateOfBirth) } : {}),
-        ...(dto.gender !== undefined ? { gender: dto.gender } : {}),
-        ...(dto.bloodGroup !== undefined ? { bloodGroup: dto.bloodGroup } : {}),
-        ...(dto.rollNo !== undefined ? { rollNo: dto.rollNo } : {}),
-        ...(dto.guardianPhone !== undefined
-          ? { guardianPhone: dto.guardianPhone.replace(/[\s\-+]/g, '') }
-          : {}),
-        ...(dto.address !== undefined ? { address: dto.address } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-      },
-      include: {
-        section: { include: { schoolClass: true } },
-        parentLinks: { include: { parentUser: { select: { id: true, fullName: true, phone: true } } } },
-      },
+    return this.prisma.$transaction(async (tx) => {
+      if (dto.fullName !== undefined && existing.userId) {
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: { fullName: dto.fullName.trim() },
+        });
+      }
+
+      if (dto.isActive === false && existing.userId) {
+        await tx.user.update({
+          where: { id: existing.userId },
+          data: { isActive: false },
+        });
+      }
+
+      return tx.studentProfile.update({
+        where: { id },
+        data: {
+          ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+          ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
+          ...(dto.dateOfBirth !== undefined ? { dateOfBirth: toDateOnly(dto.dateOfBirth) } : {}),
+          ...(dto.gender !== undefined ? { gender: dto.gender } : {}),
+          ...(dto.bloodGroup !== undefined ? { bloodGroup: dto.bloodGroup } : {}),
+          ...(dto.rollNo !== undefined ? { rollNo: dto.rollNo } : {}),
+          ...(dto.guardianPhone !== undefined
+            ? { guardianPhone: dto.guardianPhone.replace(/[\s\-+]/g, '') }
+            : {}),
+          ...(dto.address !== undefined ? { address: dto.address } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        },
+        include: {
+          section: { include: { schoolClass: true } },
+          parentLinks: { include: { parentUser: { select: { id: true, fullName: true, phone: true } } } },
+        },
+      });
     });
   }
 
@@ -266,12 +283,19 @@ export class ProfilesService {
         });
       }
 
-      if (!student.guardianPhone || dto.isPrimary !== false) {
-        await tx.studentProfile.update({
-          where: { id: studentId },
-          data: { guardianPhone: cleanPhone },
-        });
-      }
+      // Replace any previous parent links so only the latest updated parent stays linked across modules
+      await tx.parentStudentLink.deleteMany({
+        where: {
+          schoolId,
+          studentId,
+          parentUserId: { not: parentUser.id },
+        },
+      });
+
+      await tx.studentProfile.update({
+        where: { id: studentId },
+        data: { guardianPhone: cleanPhone },
+      });
 
       return tx.parentStudentLink.upsert({
         where: { parentUserId_studentId: { parentUserId: parentUser.id, studentId } },

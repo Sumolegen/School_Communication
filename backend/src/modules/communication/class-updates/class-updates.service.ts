@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { NotificationCategory, PriorityLevel, RoleCode, TargetScope } from '@shared/enums';
@@ -11,7 +11,7 @@ import {
   normalizePagination,
   resolveEffectiveSchoolId,
 } from '@shared/utils';
-import { ClassUpdatesQueryDto, CreateClassUpdateDto } from './class-updates.dto';
+import { ClassUpdatesQueryDto, CreateClassUpdateDto, UpdateClassUpdateDto } from './class-updates.dto';
 
 @Injectable()
 export class ClassUpdatesService {
@@ -103,5 +103,43 @@ export class ClassUpdatesService {
     });
 
     return created;
+  }
+
+  async update(id: string, dto: UpdateClassUpdateDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.classUpdate.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Class update not found.');
+    if (user.role === RoleCode.TEACHER && existing.teacherId !== user.staffId) {
+      throw new ForbiddenException('Teachers may only edit class updates they created.');
+    }
+
+    const nextSectionId = dto.sectionId ?? existing.sectionId;
+    const section = await assertSectionAccess(this.prisma, user, nextSectionId);
+
+    return this.prisma.classUpdate.update({
+      where: { id },
+      data: {
+        ...(dto.sectionId !== undefined ? { sectionId: section.id, academicYearId: section.academicYearId } : {}),
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.content !== undefined ? { content: dto.content.trim() } : {}),
+        ...(dto.attachmentFileId !== undefined ? { attachmentFileId: dto.attachmentFileId } : {}),
+      },
+      include: {
+        section: { include: { schoolClass: true } },
+        teacher: { include: { user: { select: { id: true, fullName: true } } } },
+        attachmentFile: { select: { id: true, originalName: true, mimeType: true, publicUrl: true } },
+      },
+    });
+  }
+
+  async remove(id: string, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.classUpdate.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Class update not found.');
+    if (user.role === RoleCode.TEACHER && existing.teacherId !== user.staffId) {
+      throw new ForbiddenException('Teachers may only delete class updates they created.');
+    }
+    await this.prisma.classUpdate.delete({ where: { id } });
+    return { deleted: true, id };
   }
 }

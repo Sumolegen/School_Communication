@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, ExternalLink, Plus, WifiOff } from 'lucide-react';
+import { BookOpen, ExternalLink, Pencil, Plus, Trash2, WifiOff } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -20,10 +20,13 @@ import { ClassSection, FileMeta, HomeworkItem, SubjectItem } from '@/types';
 import { formatDate, todayIsoDate } from '@/utils';
 
 export const HomeworkPage: React.FC = () => {
-  const { activeStudent } = useAuth();
+  const { user, activeStudent } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
   const canPublish = hasPermission('HOMEWORK_PUBLISH');
+
+  const canModifyHw = (hw: HomeworkItem) =>
+    canPublish && (user?.role !== 'TEACHER' || hw.teacher?.user.id === user.id);
 
   const [items, setItems] = useState<HomeworkItem[]>([]);
   const [fromCache, setFromCache] = useState(false);
@@ -35,6 +38,7 @@ export const HomeworkPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingHw, setEditingHw] = useState<HomeworkItem | null>(null);
   const [sectionId, setSectionId] = useState('');
   const [subjectId, setSubjectId] = useState('');
   const [title, setTitle] = useState('');
@@ -74,25 +78,77 @@ export const HomeworkPage: React.FC = () => {
     void loadData();
   }, [loadData]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingHw(null);
+    setSectionId(sections[0]?.id ?? '');
+    setSubjectId(subjects[0]?.id ?? '');
+    setTitle('');
+    setInstructions('');
+    setDueDate(todayIsoDate());
+    setAttachments([]);
+    setLinkLabel('');
+    setLinkUrl('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (hw: HomeworkItem) => {
+    setEditingHw(hw);
+    setSectionId(hw.section?.id ?? sections[0]?.id ?? '');
+    setSubjectId(hw.subject?.id ?? subjects[0]?.id ?? '');
+    setTitle(hw.title);
+    setInstructions(hw.instructions);
+    setDueDate(hw.dueDate.slice(0, 10));
+    setAttachments((hw.attachments ?? []).map((a) => a.file));
+    setLinkLabel(hw.externalLinks?.[0]?.label ?? '');
+    setLinkUrl(hw.externalLinks?.[0]?.url ?? '');
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await homeworkService.create({
-        sectionId,
-        subjectId,
-        title,
-        instructions,
-        dueDate,
-        attachmentFileIds: attachments.map((a) => a.id),
-        externalLinks: linkUrl.trim() ? [{ label: linkLabel.trim() || 'Study Resource', url: linkUrl.trim() }] : [],
-      });
-      showToast('success', 'Homework shared with class & parents.');
+      const externalLinks = linkUrl.trim() ? [{ label: linkLabel.trim() || 'Study Resource', url: linkUrl.trim() }] : [];
+      if (editingHw) {
+        await homeworkService.update(editingHw.id, {
+          sectionId,
+          subjectId,
+          title,
+          instructions,
+          dueDate,
+          attachmentFileIds: attachments.map((a) => a.id),
+          externalLinks,
+        });
+        showToast('success', 'Homework updated.');
+      } else {
+        await homeworkService.create({
+          sectionId,
+          subjectId,
+          title,
+          instructions,
+          dueDate,
+          attachmentFileIds: attachments.map((a) => a.id),
+          externalLinks,
+        });
+        showToast('success', 'Homework shared with class & parents.');
+      }
       setModalOpen(false);
+      setEditingHw(null);
       setTitle('');
       setInstructions('');
       setAttachments([]);
       setLinkLabel('');
       setLinkUrl('');
+      await loadData();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (hw: HomeworkItem) => {
+    if (!window.confirm(`Delete homework "${hw.title}"?`)) return;
+    try {
+      await homeworkService.remove(hw.id);
+      showToast('success', 'Homework deleted.');
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -114,7 +170,7 @@ export const HomeworkPage: React.FC = () => {
         subtitle="Daily homework feed grouped by date with compressed attachments and study links"
         actions={
           canPublish && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Share Homework
             </Button>
           )
@@ -200,7 +256,31 @@ export const HomeworkPage: React.FC = () => {
                           </Badge>
                         )}
                       </div>
-                      <Badge variant="accent">Due: {formatDate(hw.dueDate)}</Badge>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Badge variant="accent">Due: {formatDate(hw.dueDate)}</Badge>
+                        {canModifyHw(hw) && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title="Edit Homework"
+                              aria-label={`Edit ${hw.title}`}
+                              onClick={() => openEditModal(hw)}
+                            >
+                              <Pencil size={14} />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              title="Delete Homework"
+                              aria-label={`Delete ${hw.title}`}
+                              onClick={() => handleDelete(hw)}
+                            >
+                              <Trash2 size={14} color="#dc2626" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </div>
                     <p style={{ margin: '10px 0 8px', whiteSpace: 'pre-wrap', color: 'var(--text-primary)' }}>
                       {hw.instructions}
@@ -246,8 +326,15 @@ export const HomeworkPage: React.FC = () => {
         </div>
       )}
 
-      <Modal open={modalOpen} title="Share Daily Homework" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate}>
+      <Modal
+        open={modalOpen}
+        title={editingHw ? 'Edit Homework' : 'Share Daily Homework'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingHw(null);
+        }}
+      >
+        <form onSubmit={handleSave}>
           <div className="grid-2">
             <FormField label="Class & Section" required>
               <select className="select" value={sectionId} onChange={(e) => setSectionId(e.target.value)} required>

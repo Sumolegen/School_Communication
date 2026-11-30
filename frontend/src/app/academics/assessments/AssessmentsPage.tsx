@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -28,6 +28,7 @@ export const AssessmentsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingAssessment, setEditingAssessment] = useState<AssessmentItem | null>(null);
   const [examTermId, setExamTermId] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [subjectId, setSubjectId] = useState('');
@@ -64,21 +65,70 @@ export const AssessmentsPage: React.FC = () => {
     void loadData();
   }, [loadData]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingAssessment(null);
+    setExamTermId(terms[0]?.id ?? '');
+    setSectionId(sections[0]?.id ?? '');
+    setSubjectId(subjects[0]?.id ?? '');
+    setTitle('');
+    setMaxMarks(100);
+    setPassMarks(35);
+    setExamDate(todayIsoDate());
+    setModalOpen(true);
+  };
+
+  const openEditModal = (assessment: AssessmentItem) => {
+    setEditingAssessment(assessment);
+    setExamTermId(assessment.examTermId);
+    setSectionId(assessment.sectionId);
+    setSubjectId(assessment.subjectId);
+    setTitle(assessment.title);
+    setMaxMarks(assessment.maxMarks);
+    setPassMarks(assessment.passMarks);
+    setExamDate(assessment.examDate.slice(0, 10));
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await academicsService.createAssessment({
-        examTermId,
-        sectionId,
-        subjectId,
-        title,
-        maxMarks,
-        passMarks,
-        examDate,
-      });
-      showToast('success', 'Assessment created.');
+      if (editingAssessment) {
+        await academicsService.updateAssessment(editingAssessment.id, {
+          examTermId,
+          sectionId,
+          subjectId,
+          title,
+          maxMarks,
+          passMarks,
+          examDate,
+        });
+        showToast('success', 'Assessment updated and marks synced.');
+      } else {
+        await academicsService.createAssessment({
+          examTermId,
+          sectionId,
+          subjectId,
+          title,
+          maxMarks,
+          passMarks,
+          examDate,
+        });
+        showToast('success', 'Assessment created.');
+      }
       setModalOpen(false);
+      setEditingAssessment(null);
       setTitle('');
+      await loadData();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (assessment: AssessmentItem) => {
+    if (!window.confirm(`Delete assessment "${assessment.title}"?`)) return;
+    try {
+      await academicsService.deleteAssessment(assessment.id);
+      showToast('success', 'Assessment deleted.');
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -92,7 +142,7 @@ export const AssessmentsPage: React.FC = () => {
         subtitle="Configure subject assessments, maximum marks, pass marks, and exam dates"
         actions={
           canManage && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Create Assessment
             </Button>
           )
@@ -114,12 +164,49 @@ export const AssessmentsPage: React.FC = () => {
             { key: 'sub', header: 'Subject', render: (a) => a.subject?.name },
             { key: 'marks', header: 'Max / Pass', render: (a) => `${a.maxMarks} / ${a.passMarks}` },
             { key: 'date', header: 'Exam Date', render: (a) => formatDate(a.examDate) },
+            ...(canManage
+              ? [
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    render: (a: AssessmentItem) => (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Edit Assessment"
+                          aria-label={`Edit ${a.title}`}
+                          onClick={() => openEditModal(a)}
+                        >
+                          <Pencil size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Delete Assessment"
+                          aria-label={`Delete ${a.title}`}
+                          onClick={() => handleDelete(a)}
+                        >
+                          <Trash2 size={14} color="#dc2626" />
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
 
-      <Modal open={modalOpen} title="Create Subject Assessment" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate}>
+      <Modal
+        open={modalOpen}
+        title={editingAssessment ? 'Edit Subject Assessment' : 'Create Subject Assessment'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingAssessment(null);
+        }}
+      >
+        <form onSubmit={handleSave}>
           <FormField label="Exam Term" required>
             <select className="select" value={examTermId} onChange={(e) => setExamTermId(e.target.value)} required>
               {terms.map((t) => (

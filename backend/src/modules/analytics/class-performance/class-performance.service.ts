@@ -21,6 +21,7 @@ export class ClassPerformanceService {
     const marks = await this.prisma.examMark.findMany({
       where: {
         schoolId,
+        student: { isActive: true },
         assessment: {
           ...(examTermId ? { examTermId } : {}),
           ...(allowedSections !== null

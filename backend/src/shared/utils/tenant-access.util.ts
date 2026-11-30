@@ -37,10 +37,11 @@ export async function assertStudentAccess(
       academicYearId: true,
       fullName: true,
       userId: true,
+      isActive: true,
     },
   });
 
-  if (!student) {
+  if (!student || student.isActive === false) {
     throw new NotFoundException('Student not found.');
   }
 
@@ -116,7 +117,7 @@ export async function assertSectionAccess(
 export async function getStudentOrParentSectionIds(prisma: PrismaService, user: AuthUser): Promise<string[]> {
   if (user.linkedStudentIds.length === 0) return [];
   const students = await prisma.studentProfile.findMany({
-    where: { id: { in: user.linkedStudentIds }, ...(user.schoolId ? { schoolId: user.schoolId } : {}) },
+    where: { id: { in: user.linkedStudentIds }, isActive: true, ...(user.schoolId ? { schoolId: user.schoolId } : {}) },
     select: { sectionId: true },
   });
   return Array.from(new Set(students.map((s) => s.sectionId)));

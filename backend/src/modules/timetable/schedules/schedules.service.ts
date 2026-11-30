@@ -22,6 +22,7 @@ export class SchedulesService {
       where.sectionId = sectionId;
     } else if (user.role === RoleCode.TEACHER && user.staffId) {
       where.teacherStaffId = user.staffId;
+      where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       const allowedSections = await getStudentOrParentSectionIds(this.prisma, user);
       where.sectionId = { in: allowedSections.length ? allowedSections : ['__none__'] };

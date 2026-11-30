@@ -74,3 +74,36 @@ export class HomeworkQueryDto {
   @Max(100)
   limit?: number;
 }
+
+export class UpdateHomeworkDto {
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  subjectId?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  instructions?: string;
+
+  @IsOptional()
+  @IsDateOnlyString()
+  dueDate?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  attachmentFileIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => HomeworkExternalLinkDto)
+  externalLinks?: HomeworkExternalLinkDto[];
+}

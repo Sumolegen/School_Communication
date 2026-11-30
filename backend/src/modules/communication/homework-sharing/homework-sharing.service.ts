@@ -12,7 +12,7 @@ import {
   resolveEffectiveSchoolId,
   toDateOnly,
 } from '@shared/utils';
-import { CreateHomeworkDto, HomeworkQueryDto } from './homework-sharing.dto';
+import { CreateHomeworkDto, HomeworkQueryDto, UpdateHomeworkDto } from './homework-sharing.dto';
 
 @Injectable()
 export class HomeworkSharingService {
@@ -141,6 +141,61 @@ export class HomeworkSharingService {
     });
 
     return homework;
+  }
+
+  async update(id: string, dto: UpdateHomeworkDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.homework.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Homework not found.');
+    if (user.role === RoleCode.TEACHER && existing.teacherId !== user.staffId) {
+      throw new ForbiddenException('Teachers may only edit homework they created.');
+    }
+
+    const nextSectionId = dto.sectionId ?? existing.sectionId;
+    const nextSubjectId = dto.subjectId ?? existing.subjectId;
+    const section = await assertSectionAccess(this.prisma, user, nextSectionId, nextSubjectId);
+
+    if (dto.subjectId) {
+      const subject = await this.prisma.subject.findFirst({ where: { id: dto.subjectId, schoolId } });
+      if (!subject) throw new NotFoundException('Subject not found in this school.');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.homework.update({
+        where: { id },
+        data: {
+          ...(dto.sectionId !== undefined ? { sectionId: section.id, academicYearId: section.academicYearId } : {}),
+          ...(dto.subjectId !== undefined ? { subjectId: dto.subjectId } : {}),
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.instructions !== undefined ? { instructions: dto.instructions.trim() } : {}),
+          ...(dto.dueDate !== undefined ? { dueDate: toDateOnly(dto.dueDate) } : {}),
+          ...(dto.externalLinks !== undefined ? { externalLinks: dto.externalLinks as unknown as object } : {}),
+        },
+      });
+
+      if (dto.attachmentFileIds !== undefined) {
+        await tx.homeworkAttachment.deleteMany({ where: { homeworkId: id } });
+        if (dto.attachmentFileIds.length > 0) {
+          await tx.homeworkAttachment.createMany({
+            data: dto.attachmentFileIds.map((fileId) => ({ homeworkId: id, fileId })),
+          });
+        }
+      }
+
+      return tx.homework.findUnique({
+        where: { id },
+        include: {
+          section: { include: { schoolClass: true } },
+          subject: true,
+          teacher: { include: { user: { select: { id: true, fullName: true } } } },
+          attachments: {
+            include: {
+              file: { select: { id: true, originalName: true, mimeType: true, publicUrl: true } },
+            },
+          },
+        },
+      });
+    });
   }
 
   async remove(id: string, user: AuthUser) {

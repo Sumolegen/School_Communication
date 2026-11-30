@@ -33,6 +33,23 @@ export const SchoolAdminControls: React.FC = () => {
   );
   const [teacherCircularPerm, setTeacherCircularPerm] = useState(false);
 
+  useEffect(() => {
+    setPrimaryColor(school?.primaryColor ?? '#0F294A');
+    setAccentColor(school?.accentColor ?? '#D97706');
+    setContactPhone(school?.contactPhone ?? '');
+    setBroadcastOnly(school?.messagingBroadcastOnly ?? false);
+    setStartHour(
+      school?.messagingStartHour !== null && school?.messagingStartHour !== undefined
+        ? String(school.messagingStartHour)
+        : '',
+    );
+    setEndHour(
+      school?.messagingEndHour !== null && school?.messagingEndHour !== undefined
+        ? String(school.messagingEndHour)
+        : '',
+    );
+  }, [school]);
+
   const loadSettings = async () => {
     try {
       const [yearList, overrides] = await Promise.all([
@@ -62,8 +79,8 @@ export const SchoolAdminControls: React.FC = () => {
         accentColor,
         contactPhone: contactPhone || undefined,
         messagingBroadcastOnly: broadcastOnly,
-        messagingStartHour: startHour ? Number(startHour) : undefined,
-        messagingEndHour: endHour ? Number(endHour) : undefined,
+        messagingStartHour: startHour.trim() === '' ? null : Number(startHour),
+        messagingEndHour: endHour.trim() === '' ? null : Number(endHour),
       });
       setSchoolConfig(updated);
       showToast('success', 'School branding & messaging controls updated.');

@@ -18,3 +18,21 @@ export class CreateAcademicUpdateDto {
   @IsString()
   remarks?: string;
 }
+
+export class UpdateAcademicUpdateDto {
+  @IsOptional()
+  @IsUUID()
+  examTermId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  summary?: string;
+
+  @IsOptional()
+  @IsString()
+  remarks?: string;
+}

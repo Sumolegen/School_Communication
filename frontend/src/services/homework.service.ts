@@ -2,6 +2,14 @@ import { HomeworkItem, PaginatedResponse } from '@/types';
 import { readOfflineCache, saveOfflineCache } from '@/utils';
 import { apiClient } from './api';
 
+function clearHomeworkCache(): void {
+  Object.keys(localStorage).forEach((key) => {
+    if (key.startsWith('sc_cache_homework_')) {
+      localStorage.removeItem(key);
+    }
+  });
+}
+
 export const homeworkService = {
   list: async (params?: { sectionId?: string; subjectId?: string; studentId?: string; date?: string; page?: number }) => {
     const cacheKey = `homework_${params?.studentId ?? params?.sectionId ?? 'all'}`;
@@ -29,10 +37,29 @@ export const homeworkService = {
     externalLinks?: Array<{ label: string; url: string }>;
   }) => {
     const { data } = await apiClient.post<HomeworkItem>('/homework', payload);
+    clearHomeworkCache();
+    return data;
+  },
+
+  update: async (
+    id: string,
+    payload: {
+      sectionId?: string;
+      subjectId?: string;
+      title?: string;
+      instructions?: string;
+      dueDate?: string;
+      attachmentFileIds?: string[];
+      externalLinks?: Array<{ label: string; url: string }>;
+    },
+  ) => {
+    const { data } = await apiClient.patch<HomeworkItem>(`/homework/${id}`, payload);
+    clearHomeworkCache();
     return data;
   },
 
   remove: async (id: string) => {
     await apiClient.delete(`/homework/${id}`);
+    clearHomeworkCache();
   },
 };

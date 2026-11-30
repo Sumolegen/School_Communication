@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Clock, Plus } from 'lucide-react';
+import { Clock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -32,6 +32,8 @@ export const TimetablePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<TimetableEntryItem | null>(null);
+  const [formSectionId, setFormSectionId] = useState('');
   const [dayOfWeek, setDayOfWeek] = useState<DayOfWeek>('MON');
   const [periodNo, setPeriodNo] = useState(1);
   const [startTime, setStartTime] = useState('09:00');
@@ -51,6 +53,7 @@ export const TimetablePage: React.FC = () => {
       .then((list) => {
         setSections(list);
         if (!sectionId && list[0]) setSectionId(list[0].id);
+        if (!formSectionId && list[0]) setFormSectionId(list[0].id);
       })
       .catch(() => {});
 
@@ -83,11 +86,43 @@ export const TimetablePage: React.FC = () => {
     void loadSchedule();
   }, [loadSchedule]);
 
+  const openCreateModal = () => {
+    setEditingEntry(null);
+    setFormSectionId(sectionId || sections[0]?.id || '');
+    setDayOfWeek('MON');
+    setPeriodNo(1);
+    setStartTime('09:00');
+    setEndTime('09:45');
+    setSubjectId(subjects[0]?.id ?? '');
+    setTeacherStaffId(staffList[0]?.id ?? '');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item: TimetableEntryItem) => {
+    setEditingEntry(item);
+    setFormSectionId(item.sectionId);
+    setDayOfWeek(item.dayOfWeek);
+    setPeriodNo(item.periodNo);
+    setStartTime(item.startTime);
+    setEndTime(item.endTime);
+    setSubjectId(item.subject.id);
+    setTeacherStaffId(item.teacher.id);
+    setModalOpen(true);
+  };
+
   const handleSaveEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      if (
+        editingEntry &&
+        (editingEntry.sectionId !== formSectionId ||
+          editingEntry.dayOfWeek !== dayOfWeek ||
+          editingEntry.periodNo !== periodNo)
+      ) {
+        await timetableService.removeEntry(editingEntry.id);
+      }
       await timetableService.upsertEntry({
-        sectionId,
+        sectionId: formSectionId,
         dayOfWeek,
         periodNo,
         startTime,
@@ -97,6 +132,18 @@ export const TimetablePage: React.FC = () => {
       });
       showToast('success', 'Timetable period saved.');
       setModalOpen(false);
+      setEditingEntry(null);
+      await loadSchedule();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDeleteEntry = async (item: TimetableEntryItem) => {
+    if (!window.confirm(`Delete ${item.dayOfWeek} Period ${item.periodNo} (${item.subject.name})?`)) return;
+    try {
+      await timetableService.removeEntry(item.id);
+      showToast('success', 'Timetable period deleted.');
       await loadSchedule();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -110,7 +157,7 @@ export const TimetablePage: React.FC = () => {
         subtitle="Day-by-day class schedule displaying period timings, subjects, and teachers"
         actions={
           canManage && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Add / Update Period
             </Button>
           )
@@ -151,14 +198,40 @@ export const TimetablePage: React.FC = () => {
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     {dayEntries.map((item) => (
                       <div key={item.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-muted)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                           <span>Period {item.periodNo}</span>
                           <span>
                             <Clock size={12} style={{ verticalAlign: 'middle' }} /> {item.startTime} – {item.endTime}
                           </span>
                         </div>
-                        <div style={{ fontWeight: 700, color: 'var(--brand-primary)', marginTop: 2 }}>{item.subject.name}</div>
-                        <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{item.teacher.user.fullName}</div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginTop: 2 }}>
+                          <div>
+                            <div style={{ fontWeight: 700, color: 'var(--brand-primary)' }}>{item.subject.name}</div>
+                            <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{item.teacher.user.fullName}</div>
+                          </div>
+                          {canManage && (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                title="Edit Period"
+                                aria-label={`Edit ${item.dayOfWeek} Period ${item.periodNo}`}
+                                onClick={() => openEditModal(item)}
+                              >
+                                <Pencil size={13} />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                title="Delete Period"
+                                aria-label={`Delete ${item.dayOfWeek} Period ${item.periodNo}`}
+                                onClick={() => handleDeleteEntry(item)}
+                              >
+                                <Trash2 size={13} color="#dc2626" />
+                              </Button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -169,10 +242,17 @@ export const TimetablePage: React.FC = () => {
         </div>
       )}
 
-      <Modal open={modalOpen} title="Add / Update Timetable Period" onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        title={editingEntry ? 'Edit Timetable Period' : 'Add / Update Timetable Period'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingEntry(null);
+        }}
+      >
         <form onSubmit={handleSaveEntry}>
           <FormField label="Class & Section" required>
-            <select className="select" value={sectionId} onChange={(e) => setSectionId(e.target.value)} required>
+            <select className="select" value={formSectionId} onChange={(e) => setFormSectionId(e.target.value)} required>
               {sections.map((sec) => (
                 <option key={sec.id} value={sec.id}>
                   {sec.schoolClass?.name} - {sec.name}

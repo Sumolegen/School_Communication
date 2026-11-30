@@ -13,12 +13,20 @@ export class AdminDashboardService {
       const [totalSchools, activeSchools, totalUsers, totalStudents, schools] = await Promise.all([
         this.prisma.school.count(),
         this.prisma.school.count({ where: { isActive: true, subscriptionStatus: 'ACTIVE' } }),
-        this.prisma.user.count(),
-        this.prisma.studentProfile.count(),
+        this.prisma.user.count({ where: { isActive: true } }),
+        this.prisma.studentProfile.count({ where: { isActive: true } }),
         this.prisma.school.findMany({
           take: 8,
           orderBy: { createdAt: 'desc' },
-          include: { _count: { select: { students: true, users: true, classes: true } } },
+          include: {
+            _count: {
+              select: {
+                students: { where: { isActive: true } },
+                users: { where: { isActive: true } },
+                classes: true,
+              },
+            },
+          },
         }),
       ]);
 
@@ -75,7 +83,7 @@ export class AdminDashboardService {
         orderBy: { displayOrder: 'asc' },
         include: {
           sections: {
-            include: { _count: { select: { students: true } } },
+            include: { _count: { select: { students: { where: { isActive: true } } } } },
           },
         },
       }),

@@ -31,6 +31,24 @@ export const communicationService = {
     const { data } = await apiClient.post<AnnouncementItem>('/announcements', payload);
     return data;
   },
+  updateAnnouncement: async (
+    id: string,
+    payload: {
+      title?: string;
+      body?: string;
+      priority?: PriorityLevel;
+      targetScope?: TargetScope;
+      sectionIds?: string[];
+      studentIds?: string[];
+      attachmentFileId?: string | null;
+    },
+  ) => {
+    const { data } = await apiClient.patch<AnnouncementItem>(`/announcements/${id}`, payload);
+    return data;
+  },
+  deleteAnnouncement: async (id: string) => {
+    await apiClient.delete(`/announcements/${id}`);
+  },
   markAnnouncementRead: async (id: string) => {
     const { data } = await apiClient.post(`/announcements/${id}/read`);
     return data;
@@ -52,6 +70,23 @@ export const communicationService = {
     const { data } = await apiClient.post<AnnouncementItem>('/communication/alerts', payload);
     return data;
   },
+  updateAlert: async (
+    id: string,
+    payload: {
+      title?: string;
+      body?: string;
+      priority?: PriorityLevel;
+      targetScope?: TargetScope;
+      sectionIds?: string[];
+      studentIds?: string[];
+    },
+  ) => {
+    const { data } = await apiClient.patch<AnnouncementItem>(`/communication/alerts/${id}`, payload);
+    return data;
+  },
+  deleteAlert: async (id: string) => {
+    await apiClient.delete(`/communication/alerts/${id}`);
+  },
 
   // Events
   listEvents: async (params?: { month?: string; eventType?: EventType; studentId?: string }) => {
@@ -68,6 +103,21 @@ export const communicationService = {
     sectionId?: string;
   }) => {
     const { data } = await apiClient.post<EventItem>('/events', payload);
+    return data;
+  },
+  updateEvent: async (
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      eventType?: EventType;
+      eventDate?: string;
+      endDate?: string;
+      targetScope?: TargetScope;
+      sectionId?: string;
+    },
+  ) => {
+    const { data } = await apiClient.patch<EventItem>(`/events/${id}`, payload);
     return data;
   },
   deleteEvent: async (id: string) => {
@@ -88,6 +138,20 @@ export const communicationService = {
     sectionId?: string;
   }) => {
     const { data } = await apiClient.post<CircularItem>('/circulars', payload);
+    return data;
+  },
+  updateCircular: async (
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      circularDate?: string;
+      fileId?: string;
+      targetScope?: TargetScope;
+      sectionId?: string;
+    },
+  ) => {
+    const { data } = await apiClient.patch<CircularItem>(`/circulars/${id}`, payload);
     return data;
   },
   deleteCircular: async (id: string) => {
@@ -111,6 +175,22 @@ export const communicationService = {
     const { data } = await apiClient.post<PhotoAlbumItem>('/gallery', payload);
     return data;
   },
+  updatePhotoAlbum: async (
+    id: string,
+    payload: {
+      title?: string;
+      description?: string;
+      eventDate?: string;
+      sectionId?: string | null;
+      photos?: Array<{ fileId: string; caption?: string }>;
+    },
+  ) => {
+    const { data } = await apiClient.patch<PhotoAlbumItem>(`/gallery/${id}`, payload);
+    return data;
+  },
+  deletePhotoAlbum: async (id: string) => {
+    await apiClient.delete(`/gallery/${id}`);
+  },
   addPhotosToAlbum: async (albumId: string, photos: Array<{ fileId: string; caption?: string }>) => {
     const { data } = await apiClient.post<PhotoAlbumItem>(`/gallery/${albumId}/photos`, { photos });
     return data;
@@ -129,6 +209,21 @@ export const communicationService = {
   }) => {
     const { data } = await apiClient.post<ClassUpdateItem>('/communication/class-updates', payload);
     return data;
+  },
+  updateClassUpdate: async (
+    id: string,
+    payload: {
+      sectionId?: string;
+      title?: string;
+      content?: string;
+      attachmentFileId?: string | null;
+    },
+  ) => {
+    const { data } = await apiClient.patch<ClassUpdateItem>(`/communication/class-updates/${id}`, payload);
+    return data;
+  },
+  deleteClassUpdate: async (id: string) => {
+    await apiClient.delete(`/communication/class-updates/${id}`);
   },
 
   // Parent-Teacher Direct Messaging

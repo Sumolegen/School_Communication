@@ -13,6 +13,11 @@ export const tokenStorage = {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_KEY);
     localStorage.removeItem(ACTIVE_STUDENT_KEY);
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith('sc_cache_')) {
+        localStorage.removeItem(key);
+      }
+    });
   },
   getActiveStudentId: () => localStorage.getItem(ACTIVE_STUDENT_KEY),
   setActiveStudentId: (studentId: string) => localStorage.setItem(ACTIVE_STUDENT_KEY, studentId),

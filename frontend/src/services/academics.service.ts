@@ -20,6 +20,10 @@ export const academicsService = {
     const { data } = await apiClient.post<SubjectItem>('/academics/subjects', payload);
     return data;
   },
+  updateSubject: async (id: string, payload: { name?: string; isActive?: boolean }) => {
+    const { data } = await apiClient.patch<SubjectItem>(`/academics/subjects/${id}`, payload);
+    return data;
+  },
 
   // Exam Terms
   listExamTerms: async () => {
@@ -34,6 +38,16 @@ export const academicsService = {
   }) => {
     const { data } = await apiClient.post<ExamTermItem>('/academics/exams', payload);
     return data;
+  },
+  updateExamTerm: async (
+    id: string,
+    payload: { name?: string; termType?: ExamTermType; startDate?: string; endDate?: string },
+  ) => {
+    const { data } = await apiClient.patch<ExamTermItem>(`/academics/exams/${id}`, payload);
+    return data;
+  },
+  deleteExamTerm: async (id: string) => {
+    await apiClient.delete(`/academics/exams/${id}`);
   },
 
   // Assessments
@@ -53,6 +67,24 @@ export const academicsService = {
     const { data } = await apiClient.post<AssessmentItem>('/academics/assessments', payload);
     return data;
   },
+  updateAssessment: async (
+    id: string,
+    payload: {
+      examTermId?: string;
+      sectionId?: string;
+      subjectId?: string;
+      title?: string;
+      maxMarks?: number;
+      passMarks?: number;
+      examDate?: string;
+    },
+  ) => {
+    const { data } = await apiClient.patch<AssessmentItem>(`/academics/assessments/${id}`, payload);
+    return data;
+  },
+  deleteAssessment: async (id: string) => {
+    await apiClient.delete(`/academics/assessments/${id}`);
+  },
 
   // Grades
   listGradeScales: async () => {
@@ -67,6 +99,9 @@ export const academicsService = {
   }) => {
     const { data } = await apiClient.post<GradeScaleItem>('/academics/grades', payload);
     return data;
+  },
+  deleteGradeScale: async (id: string) => {
+    await apiClient.delete(`/academics/grades/${id}`);
   },
 
   // Marks
@@ -98,6 +133,16 @@ export const academicsService = {
   }) => {
     const { data } = await apiClient.post<AcademicUpdateItem>('/academics/academic-updates', payload);
     return data;
+  },
+  updateAcademicUpdate: async (
+    id: string,
+    payload: { examTermId?: string | null; title?: string; summary?: string; remarks?: string },
+  ) => {
+    const { data } = await apiClient.patch<AcademicUpdateItem>(`/academics/academic-updates/${id}`, payload);
+    return data;
+  },
+  deleteAcademicUpdate: async (id: string) => {
+    await apiClient.delete(`/academics/academic-updates/${id}`);
   },
 
   // Report Cards

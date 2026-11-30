@@ -2,6 +2,14 @@ import { DayOfWeek, TimetableEntryItem } from '@/types';
 import { readOfflineCache, saveOfflineCache } from '@/utils';
 import { apiClient } from './api';
 
+function clearTimetableCache(): void {
+  Object.keys(localStorage).forEach((key) => {
+    if (key.startsWith('sc_cache_timetable_')) {
+      localStorage.removeItem(key);
+    }
+  });
+}
+
 export const timetableService = {
   getSchedule: async (sectionId?: string) => {
     const cacheKey = `timetable_${sectionId ?? 'me'}`;
@@ -28,10 +36,12 @@ export const timetableService = {
     teacherStaffId: string;
   }) => {
     const { data } = await apiClient.post<TimetableEntryItem>('/timetable', payload);
+    clearTimetableCache();
     return data;
   },
 
   removeEntry: async (id: string) => {
     await apiClient.delete(`/timetable/${id}`);
+    clearTimetableCache();
   },
 };

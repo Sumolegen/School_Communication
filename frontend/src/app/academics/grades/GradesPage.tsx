@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -7,17 +7,21 @@ import { FormField } from '@/components/forms/FormField';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
-import { useNotifications } from '@/hooks';
+import { useNotifications, usePermissions } from '@/hooks';
 import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { GradeScaleItem } from '@/types';
 
 export const GradesPage: React.FC = () => {
+  const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
+  const canManage = hasPermission('EXAM_MANAGE');
+
   const [scales, setScales] = useState<GradeScaleItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingScale, setEditingScale] = useState<GradeScaleItem | null>(null);
 
   const [gradeLabel, setGradeLabel] = useState('');
   const [minPercentage, setMinPercentage] = useState(0);
@@ -40,13 +44,53 @@ export const GradesPage: React.FC = () => {
     void loadScales();
   }, [loadScales]);
 
+  const openCreateModal = () => {
+    setEditingScale(null);
+    setGradeLabel('');
+    setMinPercentage(0);
+    setMaxPercentage(100);
+    setRemarks('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (scale: GradeScaleItem) => {
+    setEditingScale(scale);
+    setGradeLabel(scale.gradeLabel);
+    setMinPercentage(scale.minPercentage);
+    setMaxPercentage(scale.maxPercentage);
+    setRemarks(scale.remarks ?? '');
+    setModalOpen(true);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await academicsService.saveGradeScale({ gradeLabel, minPercentage, maxPercentage, remarks: remarks || undefined });
-      showToast('success', 'Grade scale saved.');
+      const nextLabel = gradeLabel.trim();
+      if (editingScale && editingScale.gradeLabel !== nextLabel) {
+        await academicsService.deleteGradeScale(editingScale.id);
+      }
+      await academicsService.saveGradeScale({
+        gradeLabel: nextLabel,
+        minPercentage,
+        maxPercentage,
+        remarks: remarks || undefined,
+      });
+      showToast('success', 'Grade scale saved and applied.');
       setModalOpen(false);
+      setEditingScale(null);
       setGradeLabel('');
+      setRemarks('');
+      await loadScales();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (scale: GradeScaleItem) => {
+    if (!window.confirm(`Delete grade "${scale.gradeLabel}"?`)) return;
+    try {
+      await academicsService.deleteGradeScale(scale.id);
+      showToast('success', 'Grade scale removed.');
       await loadScales();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -59,9 +103,11 @@ export const GradesPage: React.FC = () => {
         title="Grade Scales"
         subtitle="Configure school-wide percentage-to-grade rules"
         actions={
-          <Button variant="accent" onClick={() => setModalOpen(true)}>
-            <Plus size={16} /> Add / Update Grade
-          </Button>
+          canManage && (
+            <Button variant="accent" onClick={openCreateModal}>
+              <Plus size={16} /> Add / Update Grade
+            </Button>
+          )
         }
       />
 
@@ -78,11 +124,48 @@ export const GradesPage: React.FC = () => {
             { key: 'min', header: 'Min %', render: (g) => `${g.minPercentage}%` },
             { key: 'max', header: 'Max %', render: (g) => `${g.maxPercentage}%` },
             { key: 'remarks', header: 'Description', render: (g) => g.remarks ?? '—' },
+            ...(canManage
+              ? [
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    render: (g: GradeScaleItem) => (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Edit Grade"
+                          aria-label={`Edit grade ${g.gradeLabel}`}
+                          onClick={() => openEditModal(g)}
+                        >
+                          <Pencil size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Delete Grade"
+                          aria-label={`Delete grade ${g.gradeLabel}`}
+                          onClick={() => handleDelete(g)}
+                        >
+                          <Trash2 size={14} color="#dc2626" />
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
 
-      <Modal open={modalOpen} title="Add / Update Grade Scale" onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        title={editingScale ? 'Edit Grade Scale' : 'Add / Update Grade Scale'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingScale(null);
+        }}
+      >
         <form onSubmit={handleSave}>
           <FormField label="Grade Label" required>
             <input className="input" value={gradeLabel} onChange={(e) => setGradeLabel(e.target.value)} placeholder="e.g. A+" required />

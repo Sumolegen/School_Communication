@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { StatusPill } from '@/components/common/StatusPill';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -22,6 +22,7 @@ export const SubjectsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingSubject, setEditingSubject] = useState<SubjectItem | null>(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
 
@@ -41,14 +42,45 @@ export const SubjectsPage: React.FC = () => {
     void loadSubjects();
   }, [loadSubjects]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingSubject(null);
+    setName('');
+    setCode('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (subject: SubjectItem) => {
+    setEditingSubject(subject);
+    setName(subject.name);
+    setCode(subject.code);
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await academicsService.createSubject({ name, code });
-      showToast('success', 'Subject created.');
+      if (editingSubject) {
+        await academicsService.updateSubject(editingSubject.id, { name });
+        showToast('success', 'Subject updated.');
+      } else {
+        await academicsService.createSubject({ name, code });
+        showToast('success', 'Subject created.');
+      }
       setModalOpen(false);
+      setEditingSubject(null);
       setName('');
       setCode('');
+      await loadSubjects();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (subject: SubjectItem) => {
+    if (!window.confirm(`Remove subject "${subject.name}"?`)) return;
+    try {
+      await academicsService.updateSubject(subject.id, { isActive: false });
+      showToast('success', 'Subject removed.');
       await loadSubjects();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -62,7 +94,7 @@ export const SubjectsPage: React.FC = () => {
         subtitle="Manage curriculum subjects across your school"
         actions={
           canManage && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Add Subject
             </Button>
           )
@@ -80,20 +112,64 @@ export const SubjectsPage: React.FC = () => {
             { key: 'code', header: 'Code', render: (s) => <strong>{s.code}</strong> },
             { key: 'name', header: 'Subject Name', render: (s) => s.name },
             { key: 'status', header: 'Status', render: (s) => <StatusPill status={s.isActive ? 'ACTIVE' : 'SUSPENDED'} /> },
+            ...(canManage
+              ? [
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    render: (s: SubjectItem) => (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Edit Subject"
+                          aria-label={`Edit ${s.name}`}
+                          onClick={() => openEditModal(s)}
+                        >
+                          <Pencil size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Delete Subject"
+                          aria-label={`Delete ${s.name}`}
+                          onClick={() => handleDelete(s)}
+                        >
+                          <Trash2 size={14} color="#dc2626" />
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
 
-      <Modal open={modalOpen} title="Add Subject" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate}>
+      <Modal
+        open={modalOpen}
+        title={editingSubject ? 'Edit Subject' : 'Add Subject'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingSubject(null);
+        }}
+      >
+        <form onSubmit={handleSave}>
           <FormField label="Subject Name" required>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
           </FormField>
           <FormField label="Subject Code" required>
-            <input className="input" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="e.g. MATH" required />
+            <input
+              className="input"
+              value={code}
+              onChange={(e) => setCode(e.target.value.toUpperCase())}
+              placeholder="e.g. MATH"
+              disabled={Boolean(editingSubject)}
+              required
+            />
           </FormField>
           <Button type="submit" variant="accent">
-            Create Subject
+            {editingSubject ? 'Save Changes' : 'Create Subject'}
           </Button>
         </form>
       </Modal>

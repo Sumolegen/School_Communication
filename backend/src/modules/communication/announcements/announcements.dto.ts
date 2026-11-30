@@ -59,3 +59,35 @@ export class AnnouncementsQueryDto {
   @Max(100)
   limit?: number;
 }
+
+export class UpdateAnnouncementDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  body?: string;
+
+  @IsOptional()
+  @IsEnum(PriorityLevel)
+  priority?: PriorityLevel;
+
+  @IsOptional()
+  @IsEnum(TargetScope)
+  targetScope?: TargetScope;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  sectionIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  studentIds?: string[];
+
+  @IsOptional()
+  @IsUUID()
+  attachmentFileId?: string | null;
+}

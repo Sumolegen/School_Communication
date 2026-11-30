@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '@shared/decorators/current-user.decorator';
 import { RequirePermissions } from '@shared/decorators/permissions.decorator';
 import { Roles } from '@shared/decorators/roles.decorator';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { ParseUuidPipe } from '@shared/pipes/parse-uuid.pipe';
-import { CreateExamTermDto } from './exams.dto';
+import { CreateExamTermDto, UpdateExamTermDto } from './exams.dto';
 import { ExamsService } from './exams.service';
 
 @Controller('academics/exams')
@@ -22,6 +22,17 @@ export class ExamsController {
   @Post()
   create(@Body() dto: CreateExamTermDto, @CurrentUser() user: AuthUser) {
     return this.examsService.create(dto, user);
+  }
+
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @RequirePermissions('EXAM_MANAGE')
+  @Patch(':id')
+  update(
+    @Param('id', ParseUuidPipe) id: string,
+    @Body() dto: UpdateExamTermDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.examsService.update(id, dto, user);
   }
 
   @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)

@@ -333,7 +333,11 @@ export class AuthService {
   async getLinkedStudents(user: AuthUser) {
     if (user.role === RoleCode.PARENT) {
       const links = await this.prisma.parentStudentLink.findMany({
-        where: { parentUserId: user.userId, ...(user.schoolId ? { schoolId: user.schoolId } : {}) },
+        where: {
+          parentUserId: user.userId,
+          ...(user.schoolId ? { schoolId: user.schoolId } : {}),
+          student: { isActive: true },
+        },
         include: {
           student: {
             include: {
@@ -342,7 +346,7 @@ export class AuthService {
             },
           },
         },
-        orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+        orderBy: [{ isPrimary: 'desc' }, { updatedAt: 'desc' }],
       });
       return links.map((l) => ({
         relationship: l.relationship,
@@ -352,8 +356,8 @@ export class AuthService {
     }
 
     if (user.role === RoleCode.STUDENT && user.studentId) {
-      const student = await this.prisma.studentProfile.findUnique({
-        where: { id: user.studentId },
+      const student = await this.prisma.studentProfile.findFirst({
+        where: { id: user.studentId, isActive: true },
         include: {
           section: { include: { schoolClass: true } },
           academicYear: { select: { id: true, name: true } },

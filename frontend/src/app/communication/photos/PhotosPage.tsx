@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Image, Plus } from 'lucide-react';
+import { Image, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -9,7 +9,7 @@ import { FormField } from '@/components/forms/FormField';
 import { ImagePreviewModal } from '@/components/modals/ImagePreviewModal';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
-import { useNotifications, usePermissions } from '@/hooks';
+import { useAuth, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { communicationService } from '@/services/communication.service';
 import { filesService } from '@/services/files.service';
@@ -18,9 +18,13 @@ import { ClassSection, FileMeta, PhotoAlbumItem } from '@/types';
 import { formatDate, todayIsoDate } from '@/utils';
 
 export const PhotosPage: React.FC = () => {
+  const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
   const canUpload = hasPermission('PHOTO_UPLOAD');
+
+  const canModifyAlbum = (album: PhotoAlbumItem) =>
+    canUpload && (user?.role !== 'TEACHER' || album.createdBy?.id === user.id);
 
   const [albums, setAlbums] = useState<PhotoAlbumItem[]>([]);
   const [sections, setSections] = useState<ClassSection[]>([]);
@@ -30,6 +34,7 @@ export const PhotosPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingAlbum, setEditingAlbum] = useState<PhotoAlbumItem | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [eventDate, setEventDate] = useState(todayIsoDate());
@@ -69,21 +74,64 @@ export const PhotosPage: React.FC = () => {
     void loadAlbums();
   }, [loadAlbums]);
 
-  const handleCreateAlbum = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingAlbum(null);
+    setTitle('');
+    setDescription('');
+    setEventDate(todayIsoDate());
+    setSectionId('');
+    setUploadedPhotos([]);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (album: PhotoAlbumItem) => {
+    setEditingAlbum(album);
+    setTitle(album.title);
+    setDescription(album.description ?? '');
+    setEventDate(album.eventDate.slice(0, 10));
+    setSectionId(album.section?.id ?? album.sectionId ?? '');
+    setUploadedPhotos(album.photos.map((p) => p.file));
+    setModalOpen(true);
+  };
+
+  const handleSaveAlbum = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await communicationService.createPhotoAlbum({
-        title,
-        description: description || undefined,
-        eventDate,
-        sectionId: sectionId || undefined,
-        photos: uploadedPhotos.map((f) => ({ fileId: f.id })),
-      });
-      showToast('success', 'Photo album published.');
+      if (editingAlbum) {
+        await communicationService.updatePhotoAlbum(editingAlbum.id, {
+          title,
+          description: description || '',
+          eventDate,
+          sectionId: sectionId || null,
+          photos: uploadedPhotos.map((f) => ({ fileId: f.id })),
+        });
+        showToast('success', 'Photo album updated.');
+      } else {
+        await communicationService.createPhotoAlbum({
+          title,
+          description: description || undefined,
+          eventDate,
+          sectionId: sectionId || undefined,
+          photos: uploadedPhotos.map((f) => ({ fileId: f.id })),
+        });
+        showToast('success', 'Photo album published.');
+      }
       setModalOpen(false);
+      setEditingAlbum(null);
       setTitle('');
       setDescription('');
       setUploadedPhotos([]);
+      await loadAlbums();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDeleteAlbum = async (album: PhotoAlbumItem) => {
+    if (!window.confirm(`Delete photo album "${album.title}"?`)) return;
+    try {
+      await communicationService.deletePhotoAlbum(album.id);
+      showToast('success', 'Photo album deleted.');
       await loadAlbums();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -97,7 +145,7 @@ export const PhotosPage: React.FC = () => {
         subtitle="Event albums, annual days, and classroom activity photos with zoom preview"
         actions={
           canUpload && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Create Photo Album
             </Button>
           )
@@ -123,6 +171,28 @@ export const PhotosPage: React.FC = () => {
                     {formatDate(album.eventDate)} {album.section ? `• ${album.section.schoolClass?.name} ${album.section.name}` : '• School-wide'}
                   </div>
                 </div>
+                {canModifyAlbum(album) && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="Edit Album"
+                      aria-label={`Edit ${album.title}`}
+                      onClick={() => openEditModal(album)}
+                    >
+                      <Pencil size={14} />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="Delete Album"
+                      aria-label={`Delete ${album.title}`}
+                      onClick={() => handleDeleteAlbum(album)}
+                    >
+                      <Trash2 size={14} color="#dc2626" />
+                    </Button>
+                  </div>
+                )}
               </div>
               {album.description && <p style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>{album.description}</p>}
 
@@ -165,8 +235,15 @@ export const PhotosPage: React.FC = () => {
         onClose={() => setPreviewItem(null)}
       />
 
-      <Modal open={modalOpen} title="Create Photo Album" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreateAlbum}>
+      <Modal
+        open={modalOpen}
+        title={editingAlbum ? 'Edit Photo Album' : 'Create Photo Album'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingAlbum(null);
+        }}
+      >
+        <form onSubmit={handleSaveAlbum}>
           <FormField label="Album Title" required>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />
           </FormField>

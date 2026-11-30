@@ -24,7 +24,7 @@ export class MarksService {
     params: { studentId?: string; termId?: string; assessmentId?: string; sectionId?: string },
   ) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const where: Record<string, unknown> = { schoolId };
+    const where: Record<string, unknown> = { schoolId, student: { isActive: true } };
 
     if (params.studentId) {
       await assertStudentAccess(this.prisma, user, params.studentId);

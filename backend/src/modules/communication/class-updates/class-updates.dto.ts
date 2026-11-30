@@ -35,3 +35,21 @@ export class ClassUpdatesQueryDto {
   @Max(100)
   limit?: number;
 }
+
+export class UpdateClassUpdateDto {
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string;
+
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  content?: string;
+
+  @IsOptional()
+  @IsUUID()
+  attachmentFileId?: string | null;
+}

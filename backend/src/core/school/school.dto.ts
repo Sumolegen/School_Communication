@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 import { SubscriptionStatus } from '@shared/enums';
 import { IsHexColorCode } from '@shared/validators/is-hex-color.validator';
 import { IsPhoneNumberString as IsPhone } from '@shared/validators/is-phone.validator';
@@ -104,16 +104,18 @@ export class UpdateSchoolDto {
   messagingBroadcastOnly?: boolean;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsInt()
   @Min(0)
   @Max(23)
-  messagingStartHour?: number;
+  messagingStartHour?: number | null;
 
   @IsOptional()
+  @ValidateIf((_, value) => value !== null)
   @IsInt()
   @Min(0)
   @Max(23)
-  messagingEndHour?: number;
+  messagingEndHour?: number | null;
 
   @IsOptional()
   @IsBoolean()

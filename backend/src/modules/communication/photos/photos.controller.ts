@@ -1,11 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '@shared/decorators/current-user.decorator';
 import { RequirePermissions } from '@shared/decorators/permissions.decorator';
 import { Roles } from '@shared/decorators/roles.decorator';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { ParseUuidPipe } from '@shared/pipes/parse-uuid.pipe';
-import { AddPhotosToAlbumDto, CreatePhotoAlbumDto } from './photos.dto';
+import { AddPhotosToAlbumDto, CreatePhotoAlbumDto, UpdatePhotoAlbumDto } from './photos.dto';
 import { PhotosService } from './photos.service';
 
 @Controller('gallery')
@@ -22,6 +22,17 @@ export class PhotosController {
   @Post()
   createAlbum(@Body() dto: CreatePhotoAlbumDto, @CurrentUser() user: AuthUser) {
     return this.photosService.createAlbum(dto, user);
+  }
+
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @RequirePermissions('PHOTO_UPLOAD')
+  @Patch(':id')
+  updateAlbum(
+    @Param('id', ParseUuidPipe) id: string,
+    @Body() dto: UpdatePhotoAlbumDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.photosService.updateAlbum(id, dto, user);
   }
 
   @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)

@@ -9,7 +9,7 @@ import {
   resolveEffectiveSchoolId,
   toDateOnly,
 } from '@shared/utils';
-import { CreateEventDto, EventsQueryDto } from './events.dto';
+import { CreateEventDto, EventsQueryDto, UpdateEventDto } from './events.dto';
 
 @Injectable()
 export class EventsService {
@@ -90,6 +90,29 @@ export class EventsService {
     });
 
     return event;
+  }
+
+  async update(id: string, dto: UpdateEventDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.event.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Event not found.');
+
+    return this.prisma.event.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+        ...(dto.eventType !== undefined ? { eventType: dto.eventType } : {}),
+        ...(dto.eventDate !== undefined ? { eventDate: toDateOnly(dto.eventDate) } : {}),
+        ...(dto.endDate !== undefined ? { endDate: toDateOnly(dto.endDate) } : {}),
+        ...(dto.targetScope !== undefined ? { targetScope: dto.targetScope } : {}),
+        ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
+      },
+      include: {
+        section: { include: { schoolClass: true } },
+        createdBy: { select: { id: true, fullName: true } },
+      },
+    });
   }
 
   async remove(id: string, user: AuthUser) {

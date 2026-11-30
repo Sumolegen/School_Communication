@@ -11,7 +11,7 @@ export class SubjectsService {
   findAll(user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
     return this.prisma.subject.findMany({
-      where: { schoolId },
+      where: { schoolId, isActive: true },
       orderBy: { name: 'asc' },
     });
   }

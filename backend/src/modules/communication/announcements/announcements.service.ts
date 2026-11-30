@@ -9,7 +9,7 @@ import {
   normalizePagination,
   resolveEffectiveSchoolId,
 } from '@shared/utils';
-import { AnnouncementsQueryDto, CreateAnnouncementDto } from './announcements.dto';
+import { AnnouncementsQueryDto, CreateAnnouncementDto, UpdateAnnouncementDto } from './announcements.dto';
 
 @Injectable()
 export class AnnouncementsService {
@@ -187,5 +187,89 @@ export class AnnouncementsService {
       update: { readAt: new Date() },
       create: { announcementId: id, userId: user.userId },
     });
+  }
+
+  async update(id: string, dto: UpdateAnnouncementDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.announcement.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Announcement not found.');
+
+    if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
+      throw new ForbiddenException('Teachers may only edit announcements they created.');
+    }
+
+    const nextScope = dto.targetScope ?? (existing.targetScope as TargetScope);
+    if (user.role === RoleCode.TEACHER) {
+      if (nextScope === TargetScope.ENTIRE_SCHOOL) {
+        throw new ForbiddenException('Teachers can target assigned class sections or students, not entire school.');
+      }
+      if (nextScope === TargetScope.CLASS_SECTION && dto.sectionIds?.length) {
+        const unauthorized = dto.sectionIds.some((secId) => !user.assignedSectionIds.includes(secId));
+        if (unauthorized) {
+          throw new ForbiddenException('You can only target your assigned class sections.');
+        }
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.announcement.update({
+        where: { id },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.body !== undefined ? { body: dto.body.trim() } : {}),
+          ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+          ...(dto.targetScope !== undefined ? { targetScope: dto.targetScope } : {}),
+          ...(dto.attachmentFileId !== undefined ? { attachmentFileId: dto.attachmentFileId } : {}),
+        },
+      });
+
+      if (dto.targetScope !== undefined || dto.sectionIds !== undefined || dto.studentIds !== undefined) {
+        await tx.announcementTarget.deleteMany({ where: { announcementId: id } });
+        const targetRows: Array<{
+          schoolId: string;
+          announcementId: string;
+          sectionId?: string;
+          studentId?: string;
+        }> = [];
+        if (nextScope === TargetScope.CLASS_SECTION && dto.sectionIds?.length) {
+          for (const sectionId of dto.sectionIds) {
+            targetRows.push({ schoolId, announcementId: id, sectionId });
+          }
+        } else if (nextScope === TargetScope.INDIVIDUAL_STUDENTS && dto.studentIds?.length) {
+          for (const studentId of dto.studentIds) {
+            targetRows.push({ schoolId, announcementId: id, studentId });
+          }
+        }
+        if (targetRows.length > 0) {
+          await tx.announcementTarget.createMany({ data: targetRows });
+        }
+      }
+
+      return tx.announcement.findUnique({
+        where: { id },
+        include: {
+          createdBy: { select: { id: true, fullName: true, role: { select: { code: true, name: true } } } },
+          attachmentFile: { select: { id: true, originalName: true, mimeType: true, publicUrl: true } },
+          targets: {
+            include: {
+              section: { include: { schoolClass: true } },
+              student: { select: { id: true, fullName: true, admissionNo: true } },
+            },
+          },
+          reads: { where: { userId: user.userId }, select: { readAt: true } },
+        },
+      });
+    });
+  }
+
+  async remove(id: string, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.announcement.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Announcement not found.');
+    if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
+      throw new ForbiddenException('Teachers may only delete announcements they created.');
+    }
+    await this.prisma.announcement.delete({ where: { id } });
+    return { deleted: true, id };
   }
 }

@@ -52,6 +52,20 @@ export class AssignmentsService {
     const academicYearId = dto.academicYearId ?? section.academicYearId;
 
     return this.prisma.$transaction(async (tx) => {
+      // Keep only the latest assignment for this staff member across all modules
+      await tx.staffAssignment.deleteMany({
+        where: { schoolId, staffId: staff.id },
+      });
+
+      await tx.section.updateMany({
+        where: {
+          schoolId,
+          classTeacherId: staff.id,
+          ...(dto.isClassTeacher ? { id: { not: section.id } } : {}),
+        },
+        data: { classTeacherId: null },
+      });
+
       if (dto.isClassTeacher) {
         await tx.section.update({
           where: { id: section.id },
@@ -81,7 +95,13 @@ export class AssignmentsService {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.staffAssignment.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Assignment not found.');
-    await this.prisma.staffAssignment.delete({ where: { id } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.staffAssignment.delete({ where: { id } });
+      await tx.section.updateMany({
+        where: { id: existing.sectionId, schoolId, classTeacherId: existing.staffId },
+        data: { classTeacherId: null },
+      });
+    });
     return { deleted: true, id };
   }
 }

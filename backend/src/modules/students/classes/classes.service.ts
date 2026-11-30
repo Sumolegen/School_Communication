@@ -34,7 +34,7 @@ export class ClassesService {
             classTeacher: {
               include: { user: { select: { id: true, fullName: true } } },
             },
-            _count: { select: { students: true } },
+            _count: { select: { students: { where: { isActive: true } } } },
           },
           orderBy: { name: 'asc' },
         },
@@ -65,7 +65,7 @@ export class ClassesService {
         classTeacher: {
           include: { user: { select: { id: true, fullName: true } } },
         },
-        _count: { select: { students: true } },
+        _count: { select: { students: { where: { isActive: true } } } },
       },
       orderBy: [{ schoolClass: { displayOrder: 'asc' } }, { name: 'asc' }],
     });

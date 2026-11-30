@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { NotificationCategory, PriorityLevel, RoleCode, TargetScope } from '@shared/enums';
@@ -10,7 +10,7 @@ import {
   resolveEffectiveSchoolId,
   toDateOnly,
 } from '@shared/utils';
-import { CircularsQueryDto, CreateCircularDto } from './circulars.dto';
+import { CircularsQueryDto, CreateCircularDto, UpdateCircularDto } from './circulars.dto';
 
 @Injectable()
 export class CircularsService {
@@ -112,10 +112,44 @@ export class CircularsService {
     return circular;
   }
 
+  async update(id: string, dto: UpdateCircularDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.circular.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Circular not found.');
+    if (user.role === RoleCode.TEACHER && existing.publishedById !== user.userId) {
+      throw new ForbiddenException('Teachers may only edit circulars they published.');
+    }
+
+    if (dto.fileId) {
+      const file = await this.prisma.fileAsset.findFirst({ where: { id: dto.fileId, schoolId } });
+      if (!file) throw new NotFoundException('Circular file attachment not found in this school.');
+    }
+
+    return this.prisma.circular.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined ? { description: dto.description.trim() || null } : {}),
+        ...(dto.circularDate !== undefined ? { circularDate: toDateOnly(dto.circularDate) } : {}),
+        ...(dto.fileId !== undefined ? { fileId: dto.fileId } : {}),
+        ...(dto.targetScope !== undefined ? { targetScope: dto.targetScope } : {}),
+        ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
+      },
+      include: {
+        file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, publicUrl: true } },
+        section: { include: { schoolClass: true } },
+        publishedBy: { select: { id: true, fullName: true } },
+      },
+    });
+  }
+
   async remove(id: string, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.circular.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Circular not found.');
+    if (user.role === RoleCode.TEACHER && existing.publishedById !== user.userId) {
+      throw new ForbiddenException('Teachers may only delete circulars they published.');
+    }
     await this.prisma.circular.delete({ where: { id } });
     return { deleted: true, id };
   }

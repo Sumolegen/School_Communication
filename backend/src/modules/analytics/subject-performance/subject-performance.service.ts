@@ -27,6 +27,7 @@ export class SubjectPerformanceService {
     const marks = await this.prisma.examMark.findMany({
       where: {
         schoolId,
+        student: { isActive: true },
         assessment: assessmentFilter,
         ...(user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT
           ? { studentId: { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] } }

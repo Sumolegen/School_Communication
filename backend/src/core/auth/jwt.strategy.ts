@@ -39,8 +39,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             classTeacherSections: { select: { id: true } },
           },
         },
-        studentProfile: { select: { id: true } },
-        parentLinks: { select: { studentId: true } },
+        studentProfile: { select: { id: true, isActive: true } },
+        parentLinks: {
+          where: { student: { isActive: true } },
+          select: { studentId: true },
+        },
       },
     });
 
@@ -60,7 +63,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const linkedStudentIds: string[] = [];
     if (role === RoleCode.PARENT) {
       linkedStudentIds.push(...user.parentLinks.map((l) => l.studentId));
-    } else if (role === RoleCode.STUDENT && user.studentProfile) {
+    } else if (role === RoleCode.STUDENT && user.studentProfile?.isActive) {
       linkedStudentIds.push(user.studentProfile.id);
     }
 

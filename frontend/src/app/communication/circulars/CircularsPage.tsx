@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Download, FileText, Plus, Search } from 'lucide-react';
+import { Download, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -8,7 +8,7 @@ import { FileUploader } from '@/components/forms/FileUploader';
 import { FormField } from '@/components/forms/FormField';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
-import { useDebounce, useNotifications, usePermissions } from '@/hooks';
+import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { communicationService } from '@/services/communication.service';
 import { filesService } from '@/services/files.service';
@@ -16,9 +16,13 @@ import { CircularItem, FileMeta } from '@/types';
 import { formatDate, todayIsoDate } from '@/utils';
 
 export const CircularsPage: React.FC = () => {
+  const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
   const canPublish = hasPermission('CIRCULAR_PUBLISH');
+
+  const canModifyCircular = (c: CircularItem) =>
+    canPublish && (user?.role !== 'TEACHER' || c.publishedBy?.id === user.id);
 
   const [items, setItems] = useState<CircularItem[]>([]);
   const [search, setSearch] = useState('');
@@ -29,6 +33,7 @@ export const CircularsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingCircular, setEditingCircular] = useState<CircularItem | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [circularDate, setCircularDate] = useState(todayIsoDate());
@@ -55,6 +60,24 @@ export const CircularsPage: React.FC = () => {
     void loadCirculars();
   }, [loadCirculars]);
 
+  const openCreateModal = () => {
+    setEditingCircular(null);
+    setTitle('');
+    setDescription('');
+    setCircularDate(todayIsoDate());
+    setFile(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (c: CircularItem) => {
+    setEditingCircular(c);
+    setTitle(c.title);
+    setDescription(c.description ?? '');
+    setCircularDate(c.circularDate.slice(0, 10));
+    setFile(c.file);
+    setModalOpen(true);
+  };
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) {
@@ -62,17 +85,39 @@ export const CircularsPage: React.FC = () => {
       return;
     }
     try {
-      await communicationService.createCircular({
-        title,
-        description: description || undefined,
-        circularDate,
-        fileId: file.id,
-      });
-      showToast('success', 'Circular published.');
+      if (editingCircular) {
+        await communicationService.updateCircular(editingCircular.id, {
+          title,
+          description: description || '',
+          circularDate,
+          fileId: file.id,
+        });
+        showToast('success', 'Circular updated.');
+      } else {
+        await communicationService.createCircular({
+          title,
+          description: description || undefined,
+          circularDate,
+          fileId: file.id,
+        });
+        showToast('success', 'Circular published.');
+      }
       setModalOpen(false);
+      setEditingCircular(null);
       setTitle('');
       setDescription('');
       setFile(null);
+      await loadCirculars();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (c: CircularItem) => {
+    if (!window.confirm(`Delete circular "${c.title}"?`)) return;
+    try {
+      await communicationService.deleteCircular(c.id);
+      showToast('success', 'Circular deleted.');
       await loadCirculars();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -86,7 +131,7 @@ export const CircularsPage: React.FC = () => {
         subtitle="Downloadable PDF and image circulars with search and date filters"
         actions={
           canPublish && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Upload Circular
             </Button>
           )
@@ -128,22 +173,53 @@ export const CircularsPage: React.FC = () => {
                   {formatDate(c.circularDate)} • {c.file.originalName}
                 </div>
               </div>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={async () => {
-                  const url = await filesService.getDownloadBlobUrl(c.file.id);
-                  window.open(url, '_blank', 'noopener,noreferrer');
-                }}
-              >
-                <Download size={14} /> Open
-              </Button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={async () => {
+                    const url = await filesService.getDownloadBlobUrl(c.file.id);
+                    window.open(url, '_blank', 'noopener,noreferrer');
+                  }}
+                >
+                  <Download size={14} /> Open
+                </Button>
+                {canModifyCircular(c) && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="Edit Circular"
+                      aria-label={`Edit ${c.title}`}
+                      onClick={() => openEditModal(c)}
+                    >
+                      <Pencil size={14} />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      title="Delete Circular"
+                      aria-label={`Delete ${c.title}`}
+                      onClick={() => handleDelete(c)}
+                    >
+                      <Trash2 size={14} color="#dc2626" />
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
           ))}
         </div>
       )}
 
-      <Modal open={modalOpen} title="Upload Official Circular" onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        title={editingCircular ? 'Edit Official Circular' : 'Upload Official Circular'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingCircular(null);
+        }}
+      >
         <form onSubmit={handlePublish}>
           <FormField label="Circular Title" required>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />
@@ -156,10 +232,10 @@ export const CircularsPage: React.FC = () => {
           </FormField>
           <FormField label="Circular PDF / Image" required>
             <FileUploader category="CIRCULAR" onUploaded={setFile} />
-            {file && <div style={{ fontSize: '0.82rem', marginTop: 6 }}>Uploaded: {file.originalName}</div>}
+            {file && <div style={{ fontSize: '0.82rem', marginTop: 6 }}>Attached: {file.originalName}</div>}
           </FormField>
           <Button type="submit" variant="accent">
-            Publish Circular
+            {editingCircular ? 'Save Changes' : 'Publish Circular'}
           </Button>
         </form>
       </Modal>

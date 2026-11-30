@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { GraduationCap, Plus } from 'lucide-react';
+import { GraduationCap, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -28,6 +28,7 @@ export const AcademicUpdatesPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingUpdate, setEditingUpdate] = useState<AcademicUpdateItem | null>(null);
   const [studentId, setStudentId] = useState('');
   const [examTermId, setExamTermId] = useState('');
   const [title, setTitle] = useState('');
@@ -60,21 +61,63 @@ export const AcademicUpdatesPage: React.FC = () => {
     void loadData();
   }, [loadData]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingUpdate(null);
+    setStudentId(students[0]?.id ?? '');
+    setExamTermId('');
+    setTitle('');
+    setSummary('');
+    setRemarks('');
+    setModalOpen(true);
+  };
+
+  const openEditModal = (u: AcademicUpdateItem) => {
+    setEditingUpdate(u);
+    setStudentId(u.student?.id ?? students[0]?.id ?? '');
+    setExamTermId(u.examTerm?.id ?? '');
+    setTitle(u.title);
+    setSummary(u.summary);
+    setRemarks(u.remarks ?? '');
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await academicsService.createAcademicUpdate({
-        studentId,
-        examTermId: examTermId || undefined,
-        title,
-        summary,
-        remarks: remarks || undefined,
-      });
-      showToast('success', 'Academic update sent to student/parent.');
+      if (editingUpdate) {
+        await academicsService.updateAcademicUpdate(editingUpdate.id, {
+          examTermId: examTermId || null,
+          title,
+          summary,
+          remarks,
+        });
+        showToast('success', 'Academic update saved.');
+      } else {
+        await academicsService.createAcademicUpdate({
+          studentId,
+          examTermId: examTermId || undefined,
+          title,
+          summary,
+          remarks: remarks || undefined,
+        });
+        showToast('success', 'Academic update sent to student/parent.');
+      }
       setModalOpen(false);
+      setEditingUpdate(null);
       setTitle('');
       setSummary('');
       setRemarks('');
+      await loadData();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (u: AcademicUpdateItem) => {
+    if (!window.confirm(`Delete academic update "${u.title}"?`)) return;
+    try {
+      await academicsService.deleteAcademicUpdate(u.id);
+      showToast('success', 'Academic update deleted.');
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -88,7 +131,7 @@ export const AcademicUpdatesPage: React.FC = () => {
         subtitle="Qualitative teacher feedback and term progress notes"
         actions={
           canCreate && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Post Academic Update
             </Button>
           )
@@ -110,7 +153,31 @@ export const AcademicUpdatesPage: React.FC = () => {
                   <GraduationCap size={18} color="var(--brand-primary)" />
                   <strong>{u.title}</strong>
                 </div>
-                {u.examTerm && <Badge variant="primary">{u.examTerm.name}</Badge>}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  {u.examTerm && <Badge variant="primary">{u.examTerm.name}</Badge>}
+                  {canCreate && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Edit Update"
+                        aria-label={`Edit ${u.title}`}
+                        onClick={() => openEditModal(u)}
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Delete Update"
+                        aria-label={`Delete ${u.title}`}
+                        onClick={() => handleDelete(u)}
+                      >
+                        <Trash2 size={14} color="#dc2626" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
               <p style={{ margin: '10px 0 6px' }}>{u.summary}</p>
               {u.remarks && <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)' }}>Remarks: {u.remarks}</div>}
@@ -122,10 +189,23 @@ export const AcademicUpdatesPage: React.FC = () => {
         </div>
       )}
 
-      <Modal open={modalOpen} title="Post Academic Update" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate}>
+      <Modal
+        open={modalOpen}
+        title={editingUpdate ? 'Edit Academic Update' : 'Post Academic Update'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingUpdate(null);
+        }}
+      >
+        <form onSubmit={handleSave}>
           <FormField label="Student" required>
-            <select className="select" value={studentId} onChange={(e) => setStudentId(e.target.value)} required>
+            <select
+              className="select"
+              value={studentId}
+              onChange={(e) => setStudentId(e.target.value)}
+              disabled={Boolean(editingUpdate)}
+              required
+            >
               {students.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.fullName} ({s.admissionNo})

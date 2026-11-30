@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Megaphone, Plus } from 'lucide-react';
+import { Check, Megaphone, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { StatusPill } from '@/components/common/StatusPill';
@@ -32,6 +32,7 @@ export const AnnouncementsPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<AnnouncementItem | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [priority, setPriority] = useState<PriorityLevel>('NORMAL');
@@ -42,6 +43,9 @@ export const AnnouncementsPage: React.FC = () => {
   const [attachment, setAttachment] = useState<FileMeta | null>(null);
 
   const canPublish = hasPermission('ANNOUNCEMENT_PUBLISH');
+
+  const canModifyItem = (item: AnnouncementItem) =>
+    canPublish && (user?.role !== 'TEACHER' || item.createdBy?.id === user.id);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -69,23 +73,71 @@ export const AnnouncementsPage: React.FC = () => {
     void loadData();
   }, [loadData]);
 
+  const openCreateModal = () => {
+    setEditingItem(null);
+    setTitle('');
+    setBody('');
+    setPriority('NORMAL');
+    setTargetScope(user?.role === 'TEACHER' ? 'CLASS_SECTION' : 'ENTIRE_SCHOOL');
+    setSelectedSectionIds([]);
+    setAttachment(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item: AnnouncementItem) => {
+    setEditingItem(item);
+    setTitle(item.title);
+    setBody(item.body);
+    setPriority(item.priority);
+    setTargetScope(item.targetScope);
+    setSelectedSectionIds(
+      (item.targets ?? []).map((t) => t.section?.id).filter((id): id is string => Boolean(id)),
+    );
+    setAttachment(item.attachmentFile ?? null);
+    setModalOpen(true);
+  };
+
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await communicationService.createAnnouncement({
-        title,
-        body,
-        priority,
-        targetScope,
-        sectionIds: targetScope === 'CLASS_SECTION' ? selectedSectionIds : undefined,
-        attachmentFileId: attachment?.id,
-      });
-      showToast('success', 'Announcement published.');
+      if (editingItem) {
+        await communicationService.updateAnnouncement(editingItem.id, {
+          title,
+          body,
+          priority,
+          targetScope,
+          sectionIds: targetScope === 'CLASS_SECTION' ? selectedSectionIds : [],
+          attachmentFileId: attachment?.id ?? null,
+        });
+        showToast('success', 'Announcement updated.');
+      } else {
+        await communicationService.createAnnouncement({
+          title,
+          body,
+          priority,
+          targetScope,
+          sectionIds: targetScope === 'CLASS_SECTION' ? selectedSectionIds : undefined,
+          attachmentFileId: attachment?.id,
+        });
+        showToast('success', 'Announcement published.');
+      }
       setModalOpen(false);
+      setEditingItem(null);
       setTitle('');
       setBody('');
       setAttachment(null);
       setSelectedSectionIds([]);
+      await loadData();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (item: AnnouncementItem) => {
+    if (!window.confirm(`Delete announcement "${item.title}"?`)) return;
+    try {
+      await communicationService.deleteAnnouncement(item.id);
+      showToast('success', 'Announcement deleted.');
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -117,7 +169,7 @@ export const AnnouncementsPage: React.FC = () => {
         subtitle="School-wide notices and class announcements with read receipts"
         actions={
           canPublish && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Publish Announcement
             </Button>
           )
@@ -150,11 +202,35 @@ export const AnnouncementsPage: React.FC = () => {
                     By {item.createdBy?.fullName ?? 'School'} • {formatDateTime(item.publishedAt)}
                   </div>
                 </div>
-                {!item.isRead && (
-                  <Button size="sm" variant="outline" onClick={() => handleMarkRead(item.id)}>
-                    <Check size={14} /> Mark Read
-                  </Button>
-                )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {!item.isRead && (
+                    <Button size="sm" variant="outline" onClick={() => handleMarkRead(item.id)}>
+                      <Check size={14} /> Mark Read
+                    </Button>
+                  )}
+                  {canModifyItem(item) && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Edit Announcement"
+                        aria-label={`Edit ${item.title}`}
+                        onClick={() => openEditModal(item)}
+                      >
+                        <Pencil size={14} />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        title="Delete Announcement"
+                        aria-label={`Delete ${item.title}`}
+                        onClick={() => handleDelete(item)}
+                      >
+                        <Trash2 size={14} color="#dc2626" />
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
 
               <p style={{ margin: '12px 0 0', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>{item.body}</p>
@@ -172,7 +248,14 @@ export const AnnouncementsPage: React.FC = () => {
         </div>
       )}
 
-      <Modal open={modalOpen} title="Publish Announcement" onClose={() => setModalOpen(false)}>
+      <Modal
+        open={modalOpen}
+        title={editingItem ? 'Edit Announcement' : 'Publish Announcement'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingItem(null);
+        }}
+      >
         <form onSubmit={handlePublish}>
           <FormField label="Title" required>
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required />

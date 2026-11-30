@@ -56,7 +56,7 @@ export class StudentDashboardService {
       }),
       user.role === RoleCode.PARENT
         ? this.prisma.parentStudentLink.findMany({
-            where: { schoolId, parentUserId: user.userId },
+            where: { schoolId, parentUserId: user.userId, student: { isActive: true } },
             include: {
               student: {
                 include: { section: { include: { schoolClass: true } } },

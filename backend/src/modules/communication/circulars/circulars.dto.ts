@@ -49,3 +49,29 @@ export class CircularsQueryDto {
   @Max(100)
   limit?: number;
 }
+
+export class UpdateCircularDto {
+  @IsOptional()
+  @IsString()
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsDateOnlyString()
+  circularDate?: string;
+
+  @IsOptional()
+  @IsUUID()
+  fileId?: string;
+
+  @IsOptional()
+  @IsEnum(TargetScope)
+  targetScope?: TargetScope;
+
+  @IsOptional()
+  @IsUUID()
+  sectionId?: string;
+}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -23,6 +23,7 @@ export const ExamsPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTerm, setEditingTerm] = useState<ExamTermItem | null>(null);
 
   const [name, setName] = useState('');
   const [termType, setTermType] = useState<ExamTermType>('UNIT_TEST');
@@ -45,13 +46,48 @@ export const ExamsPage: React.FC = () => {
     void loadTerms();
   }, [loadTerms]);
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateModal = () => {
+    setEditingTerm(null);
+    setName('');
+    setTermType('UNIT_TEST');
+    setStartDate(todayIsoDate());
+    setEndDate(todayIsoDate());
+    setModalOpen(true);
+  };
+
+  const openEditModal = (term: ExamTermItem) => {
+    setEditingTerm(term);
+    setName(term.name);
+    setTermType(term.termType);
+    setStartDate(term.startDate.slice(0, 10));
+    setEndDate(term.endDate.slice(0, 10));
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await academicsService.createExamTerm({ name, termType, startDate, endDate });
-      showToast('success', 'Exam term created.');
+      if (editingTerm) {
+        await academicsService.updateExamTerm(editingTerm.id, { name, termType, startDate, endDate });
+        showToast('success', 'Exam term updated.');
+      } else {
+        await academicsService.createExamTerm({ name, termType, startDate, endDate });
+        showToast('success', 'Exam term created.');
+      }
       setModalOpen(false);
+      setEditingTerm(null);
       setName('');
+      await loadTerms();
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDelete = async (term: ExamTermItem) => {
+    if (!window.confirm(`Delete exam term "${term.name}"?`)) return;
+    try {
+      await academicsService.deleteExamTerm(term.id);
+      showToast('success', 'Exam term deleted.');
       await loadTerms();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -65,7 +101,7 @@ export const ExamsPage: React.FC = () => {
         subtitle="Manage Unit Test, Quarterly, Half-Yearly, and Annual exam terms"
         actions={
           canManage && (
-            <Button variant="accent" onClick={() => setModalOpen(true)}>
+            <Button variant="accent" onClick={openCreateModal}>
               <Plus size={16} /> Add Exam Term
             </Button>
           )
@@ -85,12 +121,49 @@ export const ExamsPage: React.FC = () => {
             { key: 'type', header: 'Term Type', render: (t) => <Badge variant="primary">{t.termType}</Badge> },
             { key: 'start', header: 'Start Date', render: (t) => formatDate(t.startDate) },
             { key: 'end', header: 'End Date', render: (t) => formatDate(t.endDate) },
+            ...(canManage
+              ? [
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    render: (t: ExamTermItem) => (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Edit Exam Term"
+                          aria-label={`Edit ${t.name}`}
+                          onClick={() => openEditModal(t)}
+                        >
+                          <Pencil size={14} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          title="Delete Exam Term"
+                          aria-label={`Delete ${t.name}`}
+                          onClick={() => handleDelete(t)}
+                        >
+                          <Trash2 size={14} color="#dc2626" />
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
 
-      <Modal open={modalOpen} title="Add Exam Term" onClose={() => setModalOpen(false)}>
-        <form onSubmit={handleCreate}>
+      <Modal
+        open={modalOpen}
+        title={editingTerm ? 'Edit Exam Term' : 'Add Exam Term'}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingTerm(null);
+        }}
+      >
+        <form onSubmit={handleSave}>
           <FormField label="Term Name" required>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Quarterly Exam 2026" required />
           </FormField>
@@ -111,7 +184,7 @@ export const ExamsPage: React.FC = () => {
             </FormField>
           </div>
           <Button type="submit" variant="accent">
-            Create Exam Term
+            {editingTerm ? 'Save Changes' : 'Create Exam Term'}
           </Button>
         </form>
       </Modal>
