@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckSquare, Download, FileBarChart } from 'lucide-react';
+import { CheckSquare, Clock, Download, FileBarChart } from 'lucide-react';
 import { CalendarDayMarker, MonthCalendar } from '@/components/calendars/MonthCalendar';
 import { StatCard } from '@/components/cards/StatCard';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -33,13 +33,14 @@ function buildAttendanceReportPdf(params: {
   month: string;
   sectionLabel: string;
   overallPercentage: number;
-  totals: { present: number; absent: number; late: number; leave: number; total: number };
+  totals: { present: number; absent: number; late: number; leave: number; halfDay?: number; total: number };
   students: Array<{
     admissionNo: string;
     fullName: string;
     sectionName: string;
     present: number;
     absent: number;
+    halfDay?: number;
     late: number;
     percentage: number;
   }>;
@@ -67,17 +68,17 @@ function buildAttendanceReportPdf(params: {
         758,
         'F1',
         10,
-        `Overall Attendance: ${params.overallPercentage}%  |  Present: ${params.totals.present}  |  Absent: ${params.totals.absent}  |  Late/Leave: ${params.totals.late + params.totals.leave}`,
+        `Overall Attendance: ${params.overallPercentage}%  |  Present: ${params.totals.present}  |  Absent: ${params.totals.absent}  |  Half Day: ${params.totals.halfDay ?? 0}  |  Late/Leave: ${params.totals.late + params.totals.leave}`,
       ),
     );
     ops.push('0.8 w 40 746 m 555 746 l S\n');
     ops.push(drawText(40, 728, 'F2', 9.5, 'Adm #'));
     ops.push(drawText(118, 728, 'F2', 9.5, 'Student Name'));
-    ops.push(drawText(280, 728, 'F2', 9.5, 'Section'));
-    ops.push(drawText(384, 728, 'F2', 9.5, 'Present'));
-    ops.push(drawText(436, 728, 'F2', 9.5, 'Absent'));
-    ops.push(drawText(482, 728, 'F2', 9.5, 'Late'));
-    ops.push(drawText(518, 728, 'F2', 9.5, 'Rate'));
+    ops.push(drawText(270, 728, 'F2', 9.5, 'Section'));
+    ops.push(drawText(364, 728, 'F2', 9.5, 'Present'));
+    ops.push(drawText(414, 728, 'F2', 9.5, 'Absent'));
+    ops.push(drawText(460, 728, 'F2', 9.5, 'HalfDay'));
+    ops.push(drawText(512, 728, 'F2', 9.5, 'Rate'));
     ops.push('0.5 w 40 720 m 555 720 l S\n');
   };
 
@@ -99,13 +100,13 @@ function buildAttendanceReportPdf(params: {
         y = 702;
       }
 
-      ops.push(drawText(40, y, 'F1', 9.5, truncateText(s.admissionNo, 13)));
-      ops.push(drawText(118, y, 'F1', 9.5, truncateText(s.fullName, 26)));
-      ops.push(drawText(280, y, 'F1', 9.5, truncateText(s.sectionName, 17)));
-      ops.push(drawText(392, y, 'F1', 9.5, String(s.present)));
-      ops.push(drawText(444, y, 'F1', 9.5, String(s.absent)));
-      ops.push(drawText(488, y, 'F1', 9.5, String(s.late)));
-      ops.push(drawText(518, y, 'F2', 9.5, `${s.percentage}%`));
+      ops.push(drawText(40, y, 'F1', 9.5, truncateText(s.admissionNo, 12)));
+      ops.push(drawText(118, y, 'F1', 9.5, truncateText(s.fullName, 24)));
+      ops.push(drawText(270, y, 'F1', 9.5, truncateText(s.sectionName, 15)));
+      ops.push(drawText(370, y, 'F1', 9.5, String(s.present)));
+      ops.push(drawText(420, y, 'F1', 9.5, String(s.absent)));
+      ops.push(drawText(468, y, 'F1', 9.5, String(s.halfDay ?? 0)));
+      ops.push(drawText(512, y, 'F2', 9.5, `${s.percentage}%`));
       ops.push(`0.2 w 40 ${y - 5} m 555 ${y - 5} l S\n`);
       y -= 18;
     }
@@ -173,7 +174,7 @@ export const AttendancePage: React.FC = () => {
   const { showToast } = useNotifications();
   const canMark = hasPermission('ATTENDANCE_MARK');
 
-  const [tab, setTab] = useState<'MARK' | 'REPORT' | 'CALENDAR'>(canMark ? 'MARK' : 'CALENDAR');
+  const [tab, setTab] = useState<'MARK' | 'HALFDAY' | 'REPORT' | 'CALENDAR'>(canMark ? 'MARK' : 'CALENDAR');
   const [sections, setSections] = useState<ClassSection[]>([]);
   const [sectionId, setSectionId] = useState('');
   const [date, setDate] = useState(todayIsoDate());
@@ -184,7 +185,7 @@ export const AttendancePage: React.FC = () => {
   const [studentAttendance, setStudentAttendance] = useState<StudentAttendanceResponse | null>(null);
   const [report, setReport] = useState<{
     overallPercentage: number;
-    totals: { present: number; absent: number; late: number; leave: number; total: number };
+    totals: { present: number; absent: number; late: number; leave: number; halfDay?: number; total: number };
     students: Array<{
       studentId: string;
       fullName: string;
@@ -194,6 +195,7 @@ export const AttendancePage: React.FC = () => {
       absent: number;
       late: number;
       leave: number;
+      halfDay?: number;
       total: number;
       percentage: number;
     }>;
@@ -202,6 +204,7 @@ export const AttendancePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const currentRosterKeyRef = React.useRef<string>('');
 
   useEffect(() => {
     if (canMark) {
@@ -219,15 +222,24 @@ export const AttendancePage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      if (tab === 'MARK' && canMark) {
+      if ((tab === 'MARK' || tab === 'HALFDAY') && canMark) {
         if (!sectionId) {
           setRoster([]);
           setLoading(false);
           return;
         }
+
+        const rosterKey = `${sectionId}_${date}`;
+        // Preserve local roster edits when switching between Daily Marking and Half Day Leave tabs
+        if (currentRosterKeyRef.current === rosterKey && roster.length > 0) {
+          setLoading(false);
+          return;
+        }
+
         const res = await attendanceService.getRoster(sectionId, date);
         setRoster(res.students);
         setAlreadySubmitted(res.alreadySubmitted);
+        currentRosterKeyRef.current = rosterKey;
       } else if (tab === 'REPORT' && canMark) {
         const res = await attendanceService.getReport({ sectionId: sectionId || undefined, month });
         setReport(res);
@@ -240,14 +252,84 @@ export const AttendancePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [tab, canMark, sectionId, date, month, activeStudent?.id]);
+  }, [tab, canMark, sectionId, date, month, activeStudent?.id, roster.length]);
 
   useEffect(() => {
     void loadTabData();
   }, [loadTabData]);
 
+  // Helper to detect if a student has half day leave set and which session
+  const getHalfDaySession = (remarks?: string | null, status?: AttendanceStatus): 'FN' | 'AN' | null => {
+    const text = (remarks || '').toLowerCase();
+    if (text.includes('9:30') || text.includes('fn') || text.includes('morning')) return 'FN';
+    if (text.includes('12:30') || text.includes('an') || text.includes('afternoon') || text.includes('4:30')) return 'AN';
+    if (text.includes('half_day') || text.includes('half day')) return 'FN';
+    if (status === 'LEAVE') return 'FN';
+    return null;
+  };
+
   const updateStudentStatus = (studentId: string, status: AttendanceStatus) => {
-    setRoster((prev) => prev.map((r) => (r.studentId === studentId ? { ...r, status } : r)));
+    let nextRoster: AttendanceRosterItem[] = [];
+    setRoster((prev) => {
+      nextRoster = prev.map((r) =>
+        r.studentId === studentId ? { ...r, status, remarks: status === 'LEAVE' ? r.remarks : '' } : r,
+      );
+      return nextRoster;
+    });
+
+    // Auto-save in background
+    if (sectionId && date) {
+      void attendanceService
+        .markBulk({
+          sectionId,
+          date,
+          records: nextRoster.map((r) => ({
+            studentId: r.studentId,
+            status: r.status,
+            remarks: r.remarks || undefined,
+          })),
+        })
+        .catch(() => {});
+    }
+  };
+
+  const toggleHalfDay = (studentId: string, sessionTime: '9:30 to 12:30' | '12:30 to 4:30') => {
+    let nextRoster: AttendanceRosterItem[] = [];
+    setRoster((prev) => {
+      nextRoster = prev.map((stu) => {
+        if (stu.studentId !== studentId) return stu;
+        const currentSession = getHalfDaySession(stu.remarks, stu.status);
+        const targetCode = sessionTime === '9:30 to 12:30' ? 'FN' : 'AN';
+
+        if (currentSession === targetCode) {
+          // Unselect half day leave -> reset to PRESENT
+          return { ...stu, status: 'PRESENT' as AttendanceStatus, remarks: '' };
+        } else {
+          // Select half day leave
+          return {
+            ...stu,
+            status: 'LEAVE' as AttendanceStatus,
+            remarks: `HALF_DAY: ${sessionTime}`,
+          };
+        }
+      });
+      return nextRoster;
+    });
+
+    // Auto-save in background to keep backend and daily marking in sync
+    if (sectionId && date) {
+      void attendanceService
+        .markBulk({
+          sectionId,
+          date,
+          records: nextRoster.map((r) => ({
+            studentId: r.studentId,
+            status: r.status,
+            remarks: r.remarks || undefined,
+          })),
+        })
+        .catch(() => {});
+    }
   };
 
   const handleSubmitBulk = async () => {
@@ -300,17 +382,23 @@ export const AttendancePage: React.FC = () => {
   };
 
   const calendarMarkers: CalendarDayMarker[] = [
-    ...(studentAttendance?.records.map((r) => ({
-      dateIso: r.date.slice(0, 10),
-      label: r.status,
-      tone: (r.status === 'PRESENT'
-        ? 'success'
-        : r.status === 'ABSENT'
-          ? 'danger'
-          : r.status === 'LATE'
-            ? 'warning'
-            : 'info') as CalendarDayMarker['tone'],
-    })) ?? []),
+    ...(studentAttendance?.records.map((r) => {
+      const isHalfDay = r.remarks?.includes('HALF_DAY') || (r.status === 'LEAVE' && r.remarks?.includes('12:30'));
+      const sessionText = r.remarks?.includes('9:30') ? '9:30-12:30' : r.remarks?.includes('12:30') ? '12:30-4:30' : '';
+      return {
+        dateIso: r.date.slice(0, 10),
+        label: isHalfDay ? `Half Day (${sessionText || 'Leave'})` : r.status,
+        tone: (isHalfDay
+          ? 'warning'
+          : r.status === 'PRESENT'
+            ? 'success'
+            : r.status === 'ABSENT'
+              ? 'danger'
+              : r.status === 'LATE'
+                ? 'warning'
+                : 'info') as CalendarDayMarker['tone'],
+      };
+    }) ?? []),
     ...(studentAttendance?.holidays.map((h) => ({
       dateIso: h.eventDate.slice(0, 10),
       label: `Holiday: ${h.title}`,
@@ -324,12 +412,12 @@ export const AttendancePage: React.FC = () => {
         title="Attendance"
         subtitle={
           canMark
-            ? 'Fast daily marking (defaults to Present) with automatic absence notifications'
+            ? 'Fast daily marking (defaults to Present), half day leave tracking, and comprehensive attendance reports'
             : 'Monthly attendance calendar and overall attendance percentage'
         }
         actions={
           canMark && (
-            <>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Button
                 variant={tab === 'MARK' ? 'primary' : 'outline'}
                 onClick={() => {
@@ -339,10 +427,19 @@ export const AttendancePage: React.FC = () => {
               >
                 <CheckSquare size={16} /> Daily Marking
               </Button>
+              <Button
+                variant={tab === 'HALFDAY' ? 'primary' : 'outline'}
+                onClick={() => {
+                  if (!sectionId && sections[0]) setSectionId(sections[0].id);
+                  setTab('HALFDAY');
+                }}
+              >
+                <Clock size={16} /> Half Day Leave
+              </Button>
               <Button variant={tab === 'REPORT' ? 'primary' : 'outline'} onClick={() => setTab('REPORT')}>
                 <FileBarChart size={16} /> Attendance Reports
               </Button>
-            </>
+            </div>
           )
         }
       />
@@ -357,7 +454,7 @@ export const AttendancePage: React.FC = () => {
               </option>
             ))}
           </select>
-          {tab === 'MARK' ? (
+          {tab === 'MARK' || tab === 'HALFDAY' ? (
             <input type="date" className="input" style={{ width: 'auto' }} value={date} onChange={(e) => setDate(e.target.value)} />
           ) : (
             <>
@@ -411,7 +508,10 @@ export const AttendancePage: React.FC = () => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {roster.map((stu) => {
+                const halfDaySession = getHalfDaySession(stu.remarks, stu.status);
+                const isHalfDay = halfDaySession !== null;
                 const isAbsent = stu.status === 'ABSENT';
+
                 return (
                   <div
                     key={stu.studentId}
@@ -422,62 +522,341 @@ export const AttendancePage: React.FC = () => {
                       gap: 12,
                       padding: '10px 14px',
                       borderRadius: 8,
-                      background: isAbsent ? '#fef2f2' : 'var(--bg-muted)',
-                      border: isAbsent ? '1px solid #fecaca' : '1px solid transparent',
+                      background: isHalfDay ? '#e2e8f0' : isAbsent ? '#fef2f2' : 'var(--bg-muted)',
+                      border: isHalfDay ? '2px solid #94a3b8' : isAbsent ? '1px solid #fecaca' : '1px solid transparent',
+                      boxShadow: isHalfDay ? '0 1px 3px rgba(0, 0, 0, 0.08)' : 'none',
                       flexWrap: 'wrap',
                     }}
                   >
                     <div>
-                      <strong>{stu.fullName}</strong>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong style={{ color: isHalfDay ? '#0f172a' : 'inherit' }}>{stu.fullName}</strong>
+                        {isHalfDay && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              background: '#cbd5e1',
+                              color: '#0f172a',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
+                              border: '1px solid #94a3b8',
+                            }}
+                          >
+                            🕒 Half Day Leave ({halfDaySession === 'FN' ? '9:30 to 12:30' : '12:30 to 4:30'})
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: isHalfDay ? '#334155' : 'var(--text-muted)' }}>
                         Roll #{stu.rollNo || '—'} • Adm #{stu.admissionNo}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => updateStudentStatus(stu.studentId, isAbsent ? 'PRESENT' : 'ABSENT')}
-                      aria-label={isAbsent ? `${stu.fullName} is Absent — click to mark Present` : `${stu.fullName} is Present — click to mark Absent`}
-                      title={isAbsent ? 'Absent (click to mark Present)' : 'Present (click to mark Absent)'}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        width: 44,
-                        height: 44,
-                        borderRadius: '50%',
-                        border: isAbsent ? '2px solid #dc2626' : '2px solid #eab308',
-                        background: isAbsent ? '#fee2e2' : '#fef9c3',
-                        cursor: 'pointer',
-                        padding: 0,
-                        transition: 'transform 0.12s ease, background 0.15s ease',
-                      }}
-                    >
-                      {isAbsent ? (
+
+                    {isHalfDay ? (
+                      /* Half day leave: normal attendance turns grey */
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateStudentStatus(stu.studentId, 'PRESENT');
+                          showToast('info', `Half-day leave cleared for ${stu.fullName}. Normal attendance restored.`);
+                        }}
+                        aria-label={`${stu.fullName} has Half Day Leave (${halfDaySession === 'FN' ? '9:30 to 12:30' : '12:30 to 4:30'}). Normal attendance is turned grey. Click to clear.`}
+                        title={`Half Day Leave (${halfDaySession === 'FN' ? '9:30 to 12:30' : '12:30 to 4:30'}) active. Click to clear.`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: 44,
+                          height: 44,
+                          borderRadius: '50%',
+                          border: '2px solid #64748b',
+                          background: '#cbd5e1',
+                          cursor: 'pointer',
+                          padding: 0,
+                          boxShadow: '0 0 0 3px rgba(100, 116, 139, 0.25)',
+                          transition: 'transform 0.12s ease, background 0.15s ease',
+                        }}
+                      >
                         <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-                          <circle cx="18" cy="18" r="16" fill="#EF4444" />
+                          <circle cx="18" cy="18" r="16" fill="#64748B" />
                           <circle cx="12.5" cy="14" r="2.1" fill="#FFFFFF" />
                           <circle cx="23.5" cy="14" r="2.1" fill="#FFFFFF" />
                           <path
-                            d="M11.5 25C13.2 21.8 22.8 21.8 24.5 25"
+                            d="M11.5 22C13.2 24.5 22.8 24.5 24.5 22"
                             stroke="#FFFFFF"
                             strokeWidth="2.6"
                             strokeLinecap="round"
                           />
                         </svg>
-                      ) : (
-                        <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-                          <circle cx="18" cy="18" r="16" fill="#FACC15" />
-                          <circle cx="12.5" cy="14" r="2.1" fill="#713F12" />
-                          <circle cx="23.5" cy="14" r="2.1" fill="#713F12" />
-                          <path
-                            d="M11.5 21.5C13.2 25.5 22.8 25.5 24.5 21.5"
-                            stroke="#713F12"
-                            strokeWidth="2.6"
-                            strokeLinecap="round"
-                          />
-                        </svg>
-                      )}
-                    </button>
+                      </button>
+                    ) : (
+                      /* Normal Present / Absent button */
+                      <button
+                        type="button"
+                        onClick={() => updateStudentStatus(stu.studentId, isAbsent ? 'PRESENT' : 'ABSENT')}
+                        aria-label={isAbsent ? `${stu.fullName} is Absent — click to mark Present` : `${stu.fullName} is Present — click to mark Absent`}
+                        title={isAbsent ? 'Absent (click to mark Present)' : 'Present (click to mark Absent)'}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: 44,
+                          height: 44,
+                          borderRadius: '50%',
+                          border: isAbsent ? '2px solid #dc2626' : '2px solid #eab308',
+                          background: isAbsent ? '#fee2e2' : '#fef9c3',
+                          cursor: 'pointer',
+                          padding: 0,
+                          transition: 'transform 0.12s ease, background 0.15s ease',
+                        }}
+                      >
+                        {isAbsent ? (
+                          <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                            <circle cx="18" cy="18" r="16" fill="#EF4444" />
+                            <circle cx="12.5" cy="14" r="2.1" fill="#FFFFFF" />
+                            <circle cx="23.5" cy="14" r="2.1" fill="#FFFFFF" />
+                            <path
+                              d="M11.5 25C13.2 21.8 22.8 21.8 24.5 25"
+                              stroke="#FFFFFF"
+                              strokeWidth="2.6"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        ) : (
+                          <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                            <circle cx="18" cy="18" r="16" fill="#FACC15" />
+                            <circle cx="12.5" cy="14" r="2.1" fill="#713F12" />
+                            <circle cx="23.5" cy="14" r="2.1" fill="#713F12" />
+                            <path
+                              d="M11.5 21.5C13.2 25.5 22.8 25.5 24.5 21.5"
+                              stroke="#713F12"
+                              strokeWidth="2.6"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )
+      ) : tab === 'HALFDAY' && canMark ? (
+        roster.length === 0 ? (
+          <EmptyState title="No students in selected section" />
+        ) : (
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <strong>{roster.length} Students</strong>{' '}
+                <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                  • Select smiley for morning (9:30 to 12:30) or afternoon (12:30 to 4:30) half day leave
+                </span>
+              </div>
+              <Button variant="accent" onClick={handleSubmitBulk} disabled={submitting}>
+                {submitting ? 'Saving...' : 'Save Half Day Leaves'}
+              </Button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {roster.map((stu) => {
+                const session = getHalfDaySession(stu.remarks, stu.status);
+                const isSession1 = session === 'FN';
+                const isSession2 = session === 'AN';
+
+                return (
+                  <div
+                    key={stu.studentId}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: '10px 14px',
+                      borderRadius: 8,
+                      background: session ? '#fef2f2' : 'var(--bg-muted)',
+                      border: session ? '1px solid #fecaca' : '1px solid transparent',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <strong>{stu.fullName}</strong>
+                        {session && (
+                          <span
+                            style={{
+                              background: '#fee2e2',
+                              color: '#b91c1c',
+                              border: '1px solid #fecaca',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                              fontSize: '0.74rem',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Half Day Leave: {isSession1 ? '9:30 to 12:30' : '12:30 to 4:30'}
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        Roll #{stu.rollNo || '—'} • Adm #{stu.admissionNo}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+                      {/* Slot 1: 9:30 to 12:30 */}
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            color: isSession1 ? '#dc2626' : '#854d0e',
+                            background: isSession1 ? '#fee2e2' : '#fef9c3',
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                            border: isSession1 ? '1px solid #fca5a5' : '1px solid #fde047',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          9:30 to 12:30
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleHalfDay(stu.studentId, '9:30 to 12:30')}
+                          aria-label={
+                            isSession1
+                              ? `${stu.fullName} has half-day leave for 9:30 to 12:30. Click to mark present.`
+                              : `Mark half-day leave 9:30 to 12:30 for ${stu.fullName}`
+                          }
+                          title={
+                            isSession1
+                              ? 'Half day leave 9:30 to 12:30 (click to restore to present)'
+                              : 'Present for 9:30 to 12:30 (click to mark half day leave)'
+                          }
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: 44,
+                            height: 44,
+                            borderRadius: '50%',
+                            border: isSession1 ? '2px solid #dc2626' : '2px solid #eab308',
+                            background: isSession1 ? '#fee2e2' : '#fef9c3',
+                            cursor: 'pointer',
+                            padding: 0,
+                            boxShadow: isSession1 ? '0 0 0 3px rgba(239, 68, 68, 0.25)' : 'none',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          {isSession1 ? (
+                            /* Red Sad Emoji when clicked (leave) */
+                            <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                              <circle cx="18" cy="18" r="16" fill="#EF4444" />
+                              <circle cx="12.5" cy="14" r="2.1" fill="#FFFFFF" />
+                              <circle cx="23.5" cy="14" r="2.1" fill="#FFFFFF" />
+                              <path
+                                d="M11.5 25C13.2 21.8 22.8 21.8 24.5 25"
+                                stroke="#FFFFFF"
+                                strokeWidth="2.6"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          ) : (
+                            /* Default: Yellow Happy Smiley Emoji (present) */
+                            <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                              <circle cx="18" cy="18" r="16" fill="#FACC15" />
+                              <circle cx="12.5" cy="14" r="2.1" fill="#713F12" />
+                              <circle cx="23.5" cy="14" r="2.1" fill="#713F12" />
+                              <path
+                                d="M11.5 21.5C13.2 25.5 22.8 25.5 24.5 21.5"
+                                stroke="#713F12"
+                                strokeWidth="2.6"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Slot 2: 12:30 to 4:30 */}
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            color: isSession2 ? '#dc2626' : '#854d0e',
+                            background: isSession2 ? '#fee2e2' : '#fef9c3',
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                            border: isSession2 ? '1px solid #fca5a5' : '1px solid #fde047',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          12:30 to 4:30
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => toggleHalfDay(stu.studentId, '12:30 to 4:30')}
+                          aria-label={
+                            isSession2
+                              ? `${stu.fullName} has half-day leave for 12:30 to 4:30. Click to mark present.`
+                              : `Mark half-day leave 12:30 to 4:30 for ${stu.fullName}`
+                          }
+                          title={
+                            isSession2
+                              ? 'Half day leave 12:30 to 4:30 (click to restore to present)'
+                              : 'Present for 12:30 to 4:30 (click to mark half day leave)'
+                          }
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            width: 44,
+                            height: 44,
+                            borderRadius: '50%',
+                            border: isSession2 ? '2px solid #dc2626' : '2px solid #eab308',
+                            background: isSession2 ? '#fee2e2' : '#fef9c3',
+                            cursor: 'pointer',
+                            padding: 0,
+                            boxShadow: isSession2 ? '0 0 0 3px rgba(239, 68, 68, 0.25)' : 'none',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          {isSession2 ? (
+                            /* Red Sad Emoji when clicked (leave) */
+                            <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                              <circle cx="18" cy="18" r="16" fill="#EF4444" />
+                              <circle cx="12.5" cy="14" r="2.1" fill="#FFFFFF" />
+                              <circle cx="23.5" cy="14" r="2.1" fill="#FFFFFF" />
+                              <path
+                                d="M11.5 25C13.2 21.8 22.8 21.8 24.5 25"
+                                stroke="#FFFFFF"
+                                strokeWidth="2.6"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          ) : (
+                            /* Default: Yellow Happy Smiley Emoji (present) */
+                            <svg width="28" height="28" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                              <circle cx="18" cy="18" r="16" fill="#FACC15" />
+                              <circle cx="12.5" cy="14" r="2.1" fill="#713F12" />
+                              <circle cx="23.5" cy="14" r="2.1" fill="#713F12" />
+                              <path
+                                d="M11.5 21.5C13.2 25.5 22.8 25.5 24.5 21.5"
+                                stroke="#713F12"
+                                strokeWidth="2.6"
+                                strokeLinecap="round"
+                              />
+                            </svg>
+                          )}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 );
               })}
@@ -490,7 +869,8 @@ export const AttendancePage: React.FC = () => {
             <StatCard label="Overall Attendance" value={`${report.overallPercentage}%`} accent />
             <StatCard label="Present Entries" value={report.totals.present} />
             <StatCard label="Absent Entries" value={report.totals.absent} />
-            <StatCard label="Late / Leave" value={report.totals.late + report.totals.leave} />
+            <StatCard label="Half Day Leaves" value={report.totals.halfDay ?? 0} />
+            <StatCard label="Late / Full Leave" value={report.totals.late + report.totals.leave} />
           </div>
           <DataTable
             rows={report.students}
@@ -501,7 +881,16 @@ export const AttendancePage: React.FC = () => {
               { key: 'sec', header: 'Section', render: (s) => s.sectionName },
               { key: 'p', header: 'Present', render: (s) => s.present },
               { key: 'a', header: 'Absent', render: (s) => s.absent },
-              { key: 'l', header: 'Late', render: (s) => s.late },
+              {
+                key: 'hd',
+                header: 'Half Day',
+                render: (s) => (
+                  <span style={{ fontWeight: (s.halfDay ?? 0) > 0 ? 600 : 400, color: (s.halfDay ?? 0) > 0 ? '#b45309' : 'inherit' }}>
+                    {s.halfDay ?? 0}
+                  </span>
+                ),
+              },
+              { key: 'l', header: 'Late / Leave', render: (s) => s.late + s.leave },
               { key: 'pct', header: 'Attendance %', render: (s) => <strong>{s.percentage}%</strong> },
             ]}
           />
@@ -512,6 +901,7 @@ export const AttendancePage: React.FC = () => {
             <StatCard label="Overall Attendance" value={`${studentAttendance.overallSummary.percentage}%`} accent />
             <StatCard label="Present Days" value={studentAttendance.overallSummary.present} />
             <StatCard label="Absent Days" value={studentAttendance.overallSummary.absent} />
+            <StatCard label="Half Day Leaves" value={studentAttendance.overallSummary.halfDay ?? 0} />
             <StatCard label="Late / Leave" value={studentAttendance.overallSummary.late + studentAttendance.overallSummary.leave} />
           </div>
           <MonthCalendar month={month} markers={calendarMarkers} />
