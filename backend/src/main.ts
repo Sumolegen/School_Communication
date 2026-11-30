@@ -61,12 +61,12 @@ async function bootstrap() {
   SwaggerModule.setup('swagger', app, document, swaggerOptions);
 
   const port = configService.get<number>('app.port') ?? 3001;
+  const appName = configService.get<string>('app.name') ?? 'School Communication Backend Server';
   await app.listen(port);
 
-  Logger.log(`School Communication API running on http://localhost:${port}/api/v1`, 'Bootstrap');
-  Logger.log(
-    `Swagger UI available at http://localhost:${port}/docs, http://localhost:${port}/api/docs, and http://localhost:${port}/swagger`,
-    'Bootstrap',
+  console.log(`🚀 ${appName} running at: http://localhost:${port}`);
+  console.log(
+    `📚 Swagger Documentation available at: http://localhost:${port}/docs, http://localhost:${port}/api/docs, and http://localhost:${port}/swagger`,
   );
 }
 
