@@ -137,6 +137,7 @@ export const SignUpPage: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
+<<<<<<< HEAD
         padding: '12px 16px',
         boxSizing: 'border-box',
         overflowY: 'auto',
@@ -155,6 +156,13 @@ export const SignUpPage: React.FC = () => {
       >
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+=======
+        padding: 20,
+      }}
+    >
+      <div className="card" style={{ width: '100%', maxWidth: 460, padding: 28, boxShadow: 'var(--shadow-lg)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
+>>>>>>> origin/sumathi
           <img
             src={schoolPreview.logoUrl || '/default-school-logo.svg'}
             alt={schoolPreview.name}
