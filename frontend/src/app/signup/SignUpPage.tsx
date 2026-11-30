@@ -136,10 +136,10 @@ export const SignUpPage: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '30px 20px',
+        padding: 20,
       }}
     >
-      <div className="card" style={{ width: '100%', maxWidth: 520, padding: 32, boxShadow: 'var(--shadow-lg)' }}>
+      <div className="card" style={{ width: '100%', maxWidth: 460, padding: 28, boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
           <img
             src={schoolPreview.logoUrl || '/default-school-logo.svg'}
