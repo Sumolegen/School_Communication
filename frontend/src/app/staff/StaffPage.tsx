@@ -13,7 +13,20 @@ import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { staffService } from '@/services/staff.service';
 import { studentsService } from '@/services/students.service';
-import { ClassSection, StaffMember, SubjectItem } from '@/types';
+import { ClassSection, StaffAssignment, StaffMember, SubjectItem } from '@/types';
+
+type StaffAssignmentWithDates = StaffAssignment & {
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+function getLatestAssignment(staff: StaffMember): StaffAssignmentWithDates | null {
+  const list = (staff.staffAssignments ?? []) as StaffAssignmentWithDates[];
+  if (list.length === 0) return null;
+  return [...list].sort((a, b) =>
+    (b.updatedAt ?? b.createdAt ?? '').localeCompare(a.updatedAt ?? a.createdAt ?? ''),
+  )[0];
+}
 
 export const StaffPage: React.FC = () => {
   const { user } = useAuth();
@@ -90,12 +103,32 @@ export const StaffPage: React.FC = () => {
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await staffService.createAssignment({
-        staffId: assignStaffId,
-        sectionId: assignSectionId,
-        subjectId: assignSubjectId || undefined,
-        isClassTeacher,
-      });
+      const targetStaff = staffList.find((s) => s.id === assignStaffId);
+      const existingAssignments = targetStaff?.staffAssignments ?? [];
+      const hasSameCombo = existingAssignments.some(
+        (a) => a.sectionId === assignSectionId && (a.subjectId ?? '') === (assignSubjectId || ''),
+      );
+
+      if (hasSameCombo) {
+        await Promise.all(existingAssignments.map((a) => staffService.deleteAssignment(a.id)));
+        await staffService.createAssignment({
+          staffId: assignStaffId,
+          sectionId: assignSectionId,
+          subjectId: assignSubjectId || undefined,
+          isClassTeacher,
+        });
+      } else {
+        await staffService.createAssignment({
+          staffId: assignStaffId,
+          sectionId: assignSectionId,
+          subjectId: assignSubjectId || undefined,
+          isClassTeacher,
+        });
+        if (existingAssignments.length > 0) {
+          await Promise.all(existingAssignments.map((a) => staffService.deleteAssignment(a.id)));
+        }
+      }
+
       showToast('success', 'Class/subject assigned to teacher.');
       setAssignModal(false);
       await loadData();
@@ -112,7 +145,22 @@ export const StaffPage: React.FC = () => {
         actions={
           isAdmin && (
             <>
-              <Button variant="outline" onClick={() => setAssignModal(true)}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const activeStaff = staffList.find((s) => s.id === assignStaffId) ?? staffList[0];
+                  if (activeStaff) {
+                    setAssignStaffId(activeStaff.id);
+                    const latest = getLatestAssignment(activeStaff);
+                    if (latest) {
+                      setAssignSectionId(latest.sectionId);
+                      setAssignSubjectId(latest.subjectId ?? '');
+                      setIsClassTeacher(latest.isClassTeacher);
+                    }
+                  }
+                  setAssignModal(true);
+                }}
+              >
                 <Plus size={16} /> Assign Class / Subject
               </Button>
               <Button variant="accent" onClick={() => setStaffModal(true)}>
@@ -139,19 +187,16 @@ export const StaffPage: React.FC = () => {
             {
               key: 'assignments',
               header: 'Assigned Classes & Subjects',
-              render: (s) =>
-                s.staffAssignments?.length ? (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {s.staffAssignments.map((a) => (
-                      <Badge key={a.id} variant={a.isClassTeacher ? 'accent' : 'primary'}>
-                        {a.section?.schoolClass?.name} {a.section?.name}
-                        {a.subject ? ` • ${a.subject.name}` : a.isClassTeacher ? ' • Class Teacher' : ''}
-                      </Badge>
-                    ))}
-                  </div>
-                ) : (
-                  '—'
-                ),
+              render: (s) => {
+                const latest = getLatestAssignment(s);
+                if (!latest) return '—';
+                return (
+                  <Badge variant={latest.isClassTeacher ? 'accent' : 'primary'}>
+                    {latest.section?.schoolClass?.name} {latest.section?.name}
+                    {latest.subject ? ` • ${latest.subject.name}` : latest.isClassTeacher ? ' • Class Teacher' : ''}
+                  </Badge>
+                );
+              },
             },
             ...(isAdmin ? [{ key: 'phone', header: 'Mobile', render: (s: StaffMember) => s.user.phone ?? '—' }] : []),
           ]}
@@ -188,7 +233,25 @@ export const StaffPage: React.FC = () => {
       <Modal open={assignModal} title="Assign Class & Subject" onClose={() => setAssignModal(false)}>
         <form onSubmit={handleAssign}>
           <FormField label="Teacher" required>
-            <select className="select" value={assignStaffId} onChange={(e) => setAssignStaffId(e.target.value)} required>
+            <select
+              className="select"
+              value={assignStaffId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setAssignStaffId(nextId);
+                const chosen = staffList.find((s) => s.id === nextId);
+                const latest = chosen ? getLatestAssignment(chosen) : null;
+                if (latest) {
+                  setAssignSectionId(latest.sectionId);
+                  setAssignSubjectId(latest.subjectId ?? '');
+                  setIsClassTeacher(latest.isClassTeacher);
+                } else {
+                  setAssignSubjectId('');
+                  setIsClassTeacher(false);
+                }
+              }}
+              required
+            >
               {staffList.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.user.fullName} ({s.employeeCode})
