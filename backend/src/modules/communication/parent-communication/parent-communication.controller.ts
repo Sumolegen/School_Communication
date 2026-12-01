@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '@shared/decorators/current-user.decorator';
 import { RequirePermissions } from '@shared/decorators/permissions.decorator';
 import { AuthUser } from '@shared/interfaces';
@@ -44,5 +44,11 @@ export class ParentCommunicationController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.updateMessage(messageId, dto, user);
+  }
+
+  @RequirePermissions('MESSAGE_SEND')
+  @Delete(':messageId')
+  deleteMessage(@Param('messageId', ParseUuidPipe) messageId: string, @CurrentUser() user: AuthUser) {
+    return this.service.deleteMessage(messageId, user);
   }
 }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Lock, MessageSquare, Pencil, Send, X } from 'lucide-react';
+import { Lock, MessageSquare, Pencil, Send, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -106,6 +106,23 @@ export const ParentCommunicationPage: React.FC = () => {
         setActiveThreadId(msg.threadId);
         await loadThreads();
       }
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleDeleteMessage = async (m: DirectMessageItem) => {
+    if (!window.confirm('Delete this sent message?')) return;
+    try {
+      await communicationService.deleteMessage(m.id);
+      if (editingMessage?.id === m.id) {
+        setEditingMessage(null);
+        setDraft('');
+      }
+      setMessages((prev) => prev.filter((item) => item.id !== m.id));
+      const threadList = await communicationService.listThreads(activeStudent?.id);
+      setThreads(threadList);
+      showToast('success', 'Message deleted.');
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     }
@@ -250,28 +267,47 @@ export const ParentCommunicationPage: React.FC = () => {
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                             <div style={{ fontSize: '0.92rem', whiteSpace: 'pre-wrap' }}>{m.body}</div>
                             {isMine && !isParentBlockedByBroadcast && (
-                              <button
-                                type="button"
-                                title="Edit message"
-                                aria-label="Edit message"
-                                onClick={() => {
-                                  setEditingMessage(m);
-                                  setDraft(m.body);
-                                }}
-                                style={{
-                                  background: 'transparent',
-                                  border: 'none',
-                                  color: '#ffffff',
-                                  opacity: 0.78,
-                                  cursor: 'pointer',
-                                  padding: 2,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  flexShrink: 0,
-                                }}
-                              >
-                                <Pencil size={13} />
-                              </button>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  title="Edit message"
+                                  aria-label="Edit message"
+                                  onClick={() => {
+                                    setEditingMessage(m);
+                                    setDraft(m.body);
+                                  }}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: '#ffffff',
+                                    opacity: 0.82,
+                                    cursor: 'pointer',
+                                    padding: 2,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Delete message"
+                                  aria-label="Delete message"
+                                  onClick={() => handleDeleteMessage(m)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    color: '#fca5a5',
+                                    opacity: 0.9,
+                                    cursor: 'pointer',
+                                    padding: 2,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                  }}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
                             )}
                           </div>
                           <div style={{ fontSize: '0.7rem', opacity: 0.78, marginTop: 4 }}>

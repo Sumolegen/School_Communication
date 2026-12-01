@@ -271,4 +271,7 @@ export const communicationService = {
     const { data } = await apiClient.patch<DirectMessageItem>(`/messages/${messageId}`, payload);
     return data;
   },
+  deleteMessage: async (messageId: string) => {
+    await apiClient.delete(`/messages/${messageId}`);
+  },
 };

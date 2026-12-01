@@ -361,27 +361,32 @@ export class ParentCommunicationService {
     return message;
   }
 
-  async updateMessage(messageId: string, dto: UpdateMessageDto, user: AuthUser) {
-    const schoolId = resolveEffectiveSchoolId(user);
+  private async assertOwnedSentMessage(messageId: string, schoolId: string, user: AuthUser, action: 'edit' | 'delete') {
     await this.assertMessagingAllowed(schoolId, user);
-
-    const trimmedBody = dto.body.trim();
-    if (!trimmedBody) {
-      throw new BadRequestException('Message body cannot be empty.');
-    }
 
     const existing = await this.prisma.message.findFirst({
       where: { id: messageId, schoolId },
-      include: { thread: { select: { id: true, studentId: true } } },
+      include: { thread: { select: { id: true, studentId: true, createdAt: true } } },
     });
     if (!existing) {
       throw new NotFoundException('Message not found.');
     }
     if (existing.senderUserId !== user.userId) {
-      throw new ForbiddenException('You can only edit messages you sent.');
+      throw new ForbiddenException(`You can only ${action} messages you sent.`);
     }
 
     await assertStudentAccess(this.prisma, user, existing.thread.studentId);
+    return existing;
+  }
+
+  async updateMessage(messageId: string, dto: UpdateMessageDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const trimmedBody = dto.body.trim();
+    if (!trimmedBody) {
+      throw new BadRequestException('Message body cannot be empty.');
+    }
+
+    const existing = await this.assertOwnedSentMessage(messageId, schoolId, user, 'edit');
 
     return this.prisma.message.update({
       where: { id: existing.id },
@@ -391,5 +396,25 @@ export class ParentCommunicationService {
         attachmentFile: { select: { id: true, originalName: true, publicUrl: true } },
       },
     });
+  }
+
+  async deleteMessage(messageId: string, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.assertOwnedSentMessage(messageId, schoolId, user, 'delete');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.message.delete({ where: { id: existing.id } });
+      const latest = await tx.message.findFirst({
+        where: { threadId: existing.thread.id, schoolId },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      await tx.messageThread.update({
+        where: { id: existing.thread.id },
+        data: { lastMessageAt: latest?.createdAt ?? existing.thread.createdAt },
+      });
+    });
+
+    return { deleted: true, id: existing.id, threadId: existing.thread.id };
   }
 }
