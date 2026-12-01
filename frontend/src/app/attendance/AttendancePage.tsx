@@ -179,11 +179,15 @@ export const AttendancePage: React.FC = () => {
   const [sectionId, setSectionId] = useState('');
   const [date, setDate] = useState(todayIsoDate());
   const [month, setMonth] = useState(currentMonthKey());
+  const [reportMode, setReportMode] = useState<'DAILY' | 'MONTHLY'>('MONTHLY');
+  const [reportDate, setReportDate] = useState(todayIsoDate());
 
   const [roster, setRoster] = useState<AttendanceRosterItem[]>([]);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [studentAttendance, setStudentAttendance] = useState<StudentAttendanceResponse | null>(null);
   const [report, setReport] = useState<{
+    month: string;
+    date?: string;
     overallPercentage: number;
     totals: { present: number; absent: number; late: number; leave: number; halfDay?: number; total: number };
     students: Array<{
@@ -198,6 +202,8 @@ export const AttendancePage: React.FC = () => {
       halfDay?: number;
       total: number;
       percentage: number;
+      absentDates?: string[];
+      halfDayDates?: string[];
     }>;
   } | null>(null);
 
@@ -241,12 +247,16 @@ export const AttendancePage: React.FC = () => {
         setAlreadySubmitted(res.alreadySubmitted);
         currentRosterKeyRef.current = rosterKey;
       } else if (tab === 'REPORT' && canMark) {
-        const res = await attendanceService.getReport({ sectionId: sectionId || undefined, month });
+        const queryParams =
+          reportMode === 'DAILY'
+            ? { sectionId: sectionId || undefined, date: reportDate }
+            : { sectionId: sectionId || undefined, month };
+        const res = await attendanceService.getReport(queryParams);
 
         // Normalize half day leaves so any leave is recognized as Half Day Leave
         const normalizedStudents = res.students.map((s) => {
-          const halfDay = (s.halfDay !== undefined && s.halfDay > 0) ? s.halfDay : (s.leave || 0);
-          const leave = (s.halfDay !== undefined && s.halfDay > 0) ? (s.leave || 0) : 0;
+          const halfDay = s.halfDay !== undefined && s.halfDay > 0 ? s.halfDay : s.leave || 0;
+          const leave = s.halfDay !== undefined && s.halfDay > 0 ? s.leave || 0 : 0;
           const attended = s.present + s.late + halfDay * 0.5;
           const percentage = s.total > 0 ? Number(((attended / s.total) * 100).toFixed(1)) : 100;
           return {
@@ -257,16 +267,17 @@ export const AttendancePage: React.FC = () => {
           };
         });
 
-        const halfDayTotal = (res.totals.halfDay !== undefined && res.totals.halfDay > 0)
-          ? res.totals.halfDay
-          : normalizedStudents.reduce((acc, curr) => acc + (curr.halfDay || 0), 0);
-        const leaveTotal = (res.totals.halfDay !== undefined && res.totals.halfDay > 0)
-          ? res.totals.leave
-          : normalizedStudents.reduce((acc, curr) => acc + (curr.leave || 0), 0);
+        const halfDayTotal =
+          res.totals.halfDay !== undefined && res.totals.halfDay > 0
+            ? res.totals.halfDay
+            : normalizedStudents.reduce((acc, curr) => acc + (curr.halfDay || 0), 0);
+        const leaveTotal =
+          res.totals.halfDay !== undefined && res.totals.halfDay > 0
+            ? res.totals.leave
+            : normalizedStudents.reduce((acc, curr) => acc + (curr.leave || 0), 0);
         const overallAttended = res.totals.present + res.totals.late + halfDayTotal * 0.5;
-        const overallPercentage = res.totals.total > 0
-          ? Number(((overallAttended / res.totals.total) * 100).toFixed(1))
-          : 100;
+        const overallPercentage =
+          res.totals.total > 0 ? Number(((overallAttended / res.totals.total) * 100).toFixed(1)) : 100;
 
         setReport({
           ...res,
@@ -280,16 +291,19 @@ export const AttendancePage: React.FC = () => {
         });
       } else if (activeStudent?.id) {
         const res = await attendanceService.getStudentAttendance(activeStudent.id, month);
-        const halfDay = (res.overallSummary.halfDay !== undefined && res.overallSummary.halfDay > 0)
-          ? res.overallSummary.halfDay
-          : (res.overallSummary.leave || 0);
-        const leave = (res.overallSummary.halfDay !== undefined && res.overallSummary.halfDay > 0)
-          ? res.overallSummary.leave
-          : 0;
+        const halfDay =
+          res.overallSummary.halfDay !== undefined && res.overallSummary.halfDay > 0
+            ? res.overallSummary.halfDay
+            : res.overallSummary.leave || 0;
+        const leave =
+          res.overallSummary.halfDay !== undefined && res.overallSummary.halfDay > 0
+            ? res.overallSummary.leave
+            : 0;
         const attended = res.overallSummary.present + res.overallSummary.late + halfDay * 0.5;
-        const percentage = res.overallSummary.totalMarked > 0
-          ? Number(((attended / res.overallSummary.totalMarked) * 100).toFixed(1))
-          : 100;
+        const percentage =
+          res.overallSummary.totalMarked > 0
+            ? Number(((attended / res.overallSummary.totalMarked) * 100).toFixed(1))
+            : 100;
         setStudentAttendance({
           ...res,
           overallSummary: {
@@ -305,7 +319,7 @@ export const AttendancePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [tab, canMark, sectionId, date, month, activeStudent?.id, roster.length]);
+  }, [tab, canMark, sectionId, date, month, reportMode, reportDate, activeStudent?.id, roster.length]);
 
   useEffect(() => {
     void loadTabData();
@@ -410,10 +424,11 @@ export const AttendancePage: React.FC = () => {
     const sectionLabel = selectedSection
       ? `${selectedSection.schoolClass?.name ?? ''} - ${selectedSection.name}`
       : 'All Sections';
+    const periodLabel = reportMode === 'DAILY' ? reportDate : month;
 
     const pdfBytes = buildAttendanceReportPdf({
       schoolName: school?.name ?? 'School Communication',
-      month,
+      month: periodLabel,
       sectionLabel,
       overallPercentage: report.overallPercentage,
       totals: report.totals,
@@ -424,12 +439,12 @@ export const AttendancePage: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `attendance-report-${month}.pdf`;
+    anchor.download = `attendance-report-${periodLabel}.pdf`;
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    showToast('success', `Downloaded attendance-report-${month}.pdf`);
+    showToast('success', `Downloaded attendance-report-${periodLabel}.pdf`);
   };
 
   const calendarMarkers: CalendarDayMarker[] = [
@@ -509,7 +524,60 @@ export const AttendancePage: React.FC = () => {
             <input type="date" className="input" style={{ width: 'auto' }} value={date} onChange={(e) => setDate(e.target.value)} />
           ) : (
             <>
-              <input type="month" className="input" style={{ width: 'auto' }} value={month} onChange={(e) => setMonth(e.target.value)} />
+              <div style={{ display: 'inline-flex', borderRadius: 6, border: '1px solid var(--border-color)', overflow: 'hidden' }}>
+                <button
+                  type="button"
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: reportMode === 'DAILY' ? 'var(--primary-color, #1e3a8a)' : '#f8fafc',
+                    color: reportMode === 'DAILY' ? '#ffffff' : '#475569',
+                    border: 'none',
+                    transition: 'all 0.15s ease',
+                  }}
+                  onClick={() => setReportMode('DAILY')}
+                >
+                  Daily (By Date)
+                </button>
+                <button
+                  type="button"
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '0.82rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: reportMode === 'MONTHLY' ? 'var(--primary-color, #1e3a8a)' : '#f8fafc',
+                    color: reportMode === 'MONTHLY' ? '#ffffff' : '#475569',
+                    border: 'none',
+                    borderLeft: '1px solid var(--border-color)',
+                    transition: 'all 0.15s ease',
+                  }}
+                  onClick={() => setReportMode('MONTHLY')}
+                >
+                  Monthly Summary
+                </button>
+              </div>
+
+              {reportMode === 'DAILY' ? (
+                <input
+                  type="date"
+                  className="input"
+                  style={{ width: 'auto' }}
+                  value={reportDate}
+                  onChange={(e) => setReportDate(e.target.value)}
+                />
+              ) : (
+                <input
+                  type="month"
+                  className="input"
+                  style={{ width: 'auto' }}
+                  value={month}
+                  onChange={(e) => setMonth(e.target.value)}
+                />
+              )}
+
               <Button
                 variant="accent"
                 style={{ marginLeft: 'auto' }}
@@ -918,6 +986,34 @@ export const AttendancePage: React.FC = () => {
         <>
           <div
             style={{
+              fontSize: '0.84rem',
+              color: reportMode === 'DAILY' ? '#1e3a8a' : '#0369a1',
+              background: reportMode === 'DAILY' ? '#eff6ff' : '#f0f9ff',
+              border: reportMode === 'DAILY' ? '1px solid #bfdbfe' : '1px solid #bae6fd',
+              padding: '8px 14px',
+              borderRadius: 6,
+              marginBottom: 14,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <span>📅</span>
+            <span>
+              {reportMode === 'DAILY' ? (
+                <>
+                  <strong>Single-Day Attendance ({reportDate})</strong> — Showing attendance for this date only (strictly 1 entry per student per day).
+                </>
+              ) : (
+                <>
+                  <strong>Monthly Cumulative Attendance ({month})</strong> — Sum of all marked dates this month. Switch to &ldquo;Daily (By Date)&rdquo; above to inspect single-day counts.
+                </>
+              )}
+            </span>
+          </div>
+
+          <div
+            style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
               gap: 14,
@@ -938,14 +1034,36 @@ export const AttendancePage: React.FC = () => {
               { key: 'name', header: 'Student', render: (s) => <strong>{s.fullName}</strong> },
               { key: 'sec', header: 'Section', render: (s) => s.sectionName },
               { key: 'p', header: 'Present', render: (s) => s.present },
-              { key: 'a', header: 'Absent', render: (s) => s.absent },
+              {
+                key: 'a',
+                header: 'Absent',
+                render: (s) => (
+                  <div>
+                    <span style={{ fontWeight: s.absent > 0 ? 600 : 400, color: s.absent > 0 ? '#dc2626' : 'inherit' }}>
+                      {s.absent}
+                    </span>
+                    {reportMode === 'MONTHLY' && s.absentDates && s.absentDates.length > 0 && (
+                      <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 500 }}>
+                        {s.absentDates.map((d) => d.slice(5)).join(', ')}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
               {
                 key: 'hd',
                 header: 'Half Day',
                 render: (s) => (
-                  <span style={{ fontWeight: (s.halfDay ?? 0) > 0 ? 600 : 400, color: (s.halfDay ?? 0) > 0 ? '#b45309' : 'inherit' }}>
-                    {s.halfDay ?? 0}
-                  </span>
+                  <div>
+                    <span style={{ fontWeight: (s.halfDay ?? 0) > 0 ? 600 : 400, color: (s.halfDay ?? 0) > 0 ? '#b45309' : 'inherit' }}>
+                      {s.halfDay ?? 0}
+                    </span>
+                    {reportMode === 'MONTHLY' && s.halfDayDates && s.halfDayDates.length > 0 && (
+                      <div style={{ fontSize: '0.72rem', color: '#b45309', fontWeight: 500 }}>
+                        {s.halfDayDates.map((d) => d.slice(5)).join(', ')}
+                      </div>
+                    )}
+                  </div>
                 ),
               },
               { key: 'l', header: 'Late / Full Leave', render: (s) => s.late + s.leave },
