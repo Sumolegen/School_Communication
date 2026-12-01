@@ -45,9 +45,6 @@ function buildSafeDatabaseUrl(rawUrl?: string): string | undefined {
         parsed.searchParams.set('pool_timeout', '30');
       }
       if (!parsed.searchParams.has('connect_timeout')) {
-        parsed.searchParams.set('connect_timeout', '15');
-      }
-      if (!parsed.searchParams.has('connect_timeout')) {
         parsed.searchParams.set('connect_timeout', '30');
       }
     } else {
@@ -77,7 +74,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (process.env.SKIP_DB_CONNECT === 'true') {
       return;
     }
-<<<<<<< HEAD
 
     const maxAttempts = 4;
     const retryDelayMs = 2000;
@@ -103,9 +99,6 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
       }
     }
-=======
-    await withDbConnectionRetry(() => this.$connect(), 2);
->>>>>>> origin/sumathi
   }
 
   async onModuleDestroy(): Promise<void> {
