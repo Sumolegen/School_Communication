@@ -1038,32 +1038,18 @@ export const AttendancePage: React.FC = () => {
                 key: 'a',
                 header: 'Absent',
                 render: (s) => (
-                  <div>
-                    <span style={{ fontWeight: s.absent > 0 ? 600 : 400, color: s.absent > 0 ? '#dc2626' : 'inherit' }}>
-                      {s.absent}
-                    </span>
-                    {reportMode === 'MONTHLY' && s.absentDates && s.absentDates.length > 0 && (
-                      <div style={{ fontSize: '0.72rem', color: '#dc2626', fontWeight: 500 }}>
-                        {s.absentDates.map((d) => d.slice(5)).join(', ')}
-                      </div>
-                    )}
-                  </div>
+                  <span style={{ fontWeight: s.absent > 0 ? 600 : 400, color: s.absent > 0 ? '#dc2626' : 'inherit' }}>
+                    {s.absent}
+                  </span>
                 ),
               },
               {
                 key: 'hd',
                 header: 'Half Day',
                 render: (s) => (
-                  <div>
-                    <span style={{ fontWeight: (s.halfDay ?? 0) > 0 ? 600 : 400, color: (s.halfDay ?? 0) > 0 ? '#b45309' : 'inherit' }}>
-                      {s.halfDay ?? 0}
-                    </span>
-                    {reportMode === 'MONTHLY' && s.halfDayDates && s.halfDayDates.length > 0 && (
-                      <div style={{ fontSize: '0.72rem', color: '#b45309', fontWeight: 500 }}>
-                        {s.halfDayDates.map((d) => d.slice(5)).join(', ')}
-                      </div>
-                    )}
-                  </div>
+                  <span style={{ fontWeight: (s.halfDay ?? 0) > 0 ? 600 : 400, color: (s.halfDay ?? 0) > 0 ? '#b45309' : 'inherit' }}>
+                    {s.halfDay ?? 0}
+                  </span>
                 ),
               },
               { key: 'l', header: 'Late / Full Leave', render: (s) => s.late + s.leave },
