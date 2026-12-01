@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Lock, MessageSquare, Pencil, Send, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -33,8 +33,31 @@ export const ParentCommunicationPage: React.FC = () => {
   const [draft, setDraft] = useState('');
   const [editingMessage, setEditingMessage] = useState<DirectMessageItem | null>(null);
   const [selectedContactKey, setSelectedContactKey] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const sendingRef = useRef(false);
+  const skipNextLoadThreadIdRef = useRef<string | null>(null);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
+
+  const syncThreadPreview = useCallback(
+    (threadId: string, latest: { body: string; createdAt: string; senderUserId: string } | null, moveToTop = false) => {
+      setThreads((prev) => {
+        const updated = prev.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                lastMessage: latest,
+                ...(latest ? { lastMessageAt: latest.createdAt } : {}),
+              }
+            : t,
+        );
+        if (!moveToTop) return updated;
+        return [...updated].sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
+      });
+    },
+    [],
+  );
 
   const loadThreads = useCallback(async () => {
     setLoading(true);
@@ -60,71 +83,199 @@ export const ParentCommunicationPage: React.FC = () => {
     void loadThreads();
   }, [loadThreads]);
 
-  const loadMessages = useCallback(async (threadId: string) => {
-    if (!threadId) return;
-    try {
-      const res = await communicationService.getThreadMessages(threadId);
-      setMessages(res.messages);
-      await communicationService.markThreadRead(threadId);
-      setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, unreadCount: 0 } : t)));
-    } catch (err) {
-      showToast('error', getApiErrorMessage(err));
-    }
-  }, [showToast]);
+  const loadMessages = useCallback(
+    async (threadId: string) => {
+      if (!threadId) return;
+      try {
+        const res = await communicationService.getThreadMessages(threadId);
+        setMessages(res.messages);
+        setThreads((prev) => prev.map((t) => (t.id === threadId ? { ...t, unreadCount: 0 } : t)));
+        void communicationService.markThreadRead(threadId).catch(() => {});
+      } catch (err) {
+        showToast('error', getApiErrorMessage(err));
+      }
+    },
+    [showToast],
+  );
 
   useEffect(() => {
-    if (activeThreadId) void loadMessages(activeThreadId);
+    if (!activeThreadId) return;
+    if (skipNextLoadThreadIdRef.current === activeThreadId) {
+      skipNextLoadThreadIdRef.current = null;
+      return;
+    }
+    void loadMessages(activeThreadId);
   }, [activeThreadId, loadMessages]);
 
   const handleSendInThread = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.trim()) return;
-    try {
-      if (editingMessage) {
-        const updated = await communicationService.updateMessage(editingMessage.id, { body: draft.trim() });
+    if (sendingRef.current || submitting) return;
+    const text = draft.trim();
+    if (!text || !user) return;
+
+    sendingRef.current = true;
+    setSubmitting(true);
+
+    if (editingMessage) {
+      const targetMsg = editingMessage;
+      const prevMessages = messages;
+      const prevThreads = threads;
+      const optimisticEdited: DirectMessageItem = { ...targetMsg, body: text };
+
+      setEditingMessage(null);
+      setDraft('');
+      const nextMsgs = prevMessages.map((m) => (m.id === targetMsg.id ? optimisticEdited : m));
+      setMessages(nextMsgs);
+      const lastMsg = nextMsgs[nextMsgs.length - 1];
+      if (activeThreadId && lastMsg?.id === targetMsg.id) {
+        syncThreadPreview(activeThreadId, { body: text, createdAt: targetMsg.createdAt, senderUserId: targetMsg.senderUserId });
+      }
+
+      try {
+        const updated = await communicationService.updateMessage(targetMsg.id, { body: text });
         setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
-        setEditingMessage(null);
-        setDraft('');
-        const threadList = await communicationService.listThreads(activeStudent?.id);
-        setThreads(threadList);
+        if (activeThreadId && lastMsg?.id === targetMsg.id) {
+          syncThreadPreview(activeThreadId, { body: updated.body, createdAt: updated.createdAt, senderUserId: updated.senderUserId });
+        }
         showToast('success', 'Message updated.');
-      } else if (activeThreadId) {
-        await communicationService.sendMessage({ threadId: activeThreadId, body: draft.trim() });
-        setDraft('');
-        await loadMessages(activeThreadId);
-        const threadList = await communicationService.listThreads(activeStudent?.id);
-        setThreads(threadList);
-      } else if (selectedContactKey) {
-        const contact = contacts.find((c) => `${c.userId}_${c.studentId ?? ''}` === selectedContactKey);
-        if (!contact) return;
-        const msg = await communicationService.sendMessage({
+      } catch (err) {
+        setMessages(prevMessages);
+        setThreads(prevThreads);
+        setEditingMessage(targetMsg);
+        setDraft(text);
+        showToast('error', getApiErrorMessage(err));
+      } finally {
+        sendingRef.current = false;
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (activeThreadId) {
+      const targetThreadId = activeThreadId;
+      const prevMessages = messages;
+      const prevThreads = threads;
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const optimisticMsg: DirectMessageItem = {
+        id: tempId,
+        threadId: targetThreadId,
+        senderUserId: user.id,
+        receiverUserId: '',
+        body: text,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      setDraft('');
+      setMessages((prev) => [...prev, optimisticMsg]);
+      syncThreadPreview(
+        targetThreadId,
+        { body: text, createdAt: optimisticMsg.createdAt, senderUserId: user.id },
+        true,
+      );
+
+      try {
+        const saved = await communicationService.sendMessage({ threadId: targetThreadId, body: text });
+        setMessages((prev) => prev.map((m) => (m.id === tempId ? saved : m)));
+        syncThreadPreview(
+          targetThreadId,
+          { body: saved.body, createdAt: saved.createdAt, senderUserId: saved.senderUserId },
+          true,
+        );
+      } catch (err) {
+        setMessages(prevMessages);
+        setThreads(prevThreads);
+        setDraft(text);
+        showToast('error', getApiErrorMessage(err));
+      } finally {
+        sendingRef.current = false;
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    if (selectedContactKey) {
+      const contact = contacts.find((c) => `${c.userId}_${c.studentId ?? ''}` === selectedContactKey);
+      if (!contact) {
+        sendingRef.current = false;
+        setSubmitting(false);
+        return;
+      }
+
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const optimisticMsg: DirectMessageItem = {
+        id: tempId,
+        threadId: '',
+        senderUserId: user.id,
+        receiverUserId: contact.userId,
+        body: text,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+
+      setDraft('');
+      setMessages([optimisticMsg]);
+
+      try {
+        const saved = await communicationService.sendMessage({
           studentId: contact.studentId ?? activeStudent?.id,
           receiverUserId: contact.userId,
-          body: draft.trim(),
+          body: text,
         });
-        setDraft('');
-        setActiveThreadId(msg.threadId);
-        await loadThreads();
+        setMessages([saved]);
+        skipNextLoadThreadIdRef.current = saved.threadId;
+        setActiveThreadId(saved.threadId);
+        setSelectedContactKey('');
+        communicationService
+          .listThreads(activeStudent?.id)
+          .then(setThreads)
+          .catch(() => {});
+      } catch (err) {
+        setMessages([]);
+        setDraft(text);
+        showToast('error', getApiErrorMessage(err));
+      } finally {
+        sendingRef.current = false;
+        setSubmitting(false);
       }
-    } catch (err) {
-      showToast('error', getApiErrorMessage(err));
+      return;
     }
+
+    sendingRef.current = false;
+    setSubmitting(false);
   };
 
   const handleDeleteMessage = async (m: DirectMessageItem) => {
+    if (deletingIdsRef.current.has(m.id) || m.id.startsWith('temp-')) return;
     if (!window.confirm('Delete this sent message?')) return;
+
+    deletingIdsRef.current.add(m.id);
+    const prevMessages = messages;
+    const prevThreads = threads;
+    const nextMessages = prevMessages.filter((item) => item.id !== m.id);
+    const nextLast = nextMessages[nextMessages.length - 1] ?? null;
+
+    if (editingMessage?.id === m.id) {
+      setEditingMessage(null);
+      setDraft('');
+    }
+    setMessages(nextMessages);
+    if (activeThreadId) {
+      syncThreadPreview(
+        activeThreadId,
+        nextLast ? { body: nextLast.body, createdAt: nextLast.createdAt, senderUserId: nextLast.senderUserId } : null,
+      );
+    }
+
     try {
       await communicationService.deleteMessage(m.id);
-      if (editingMessage?.id === m.id) {
-        setEditingMessage(null);
-        setDraft('');
-      }
-      setMessages((prev) => prev.filter((item) => item.id !== m.id));
-      const threadList = await communicationService.listThreads(activeStudent?.id);
-      setThreads(threadList);
       showToast('success', 'Message deleted.');
     } catch (err) {
+      setMessages(prevMessages);
+      setThreads(prevThreads);
       showToast('error', getApiErrorMessage(err));
+    } finally {
+      deletingIdsRef.current.delete(m.id);
     }
   };
 
@@ -252,6 +403,7 @@ export const ParentCommunicationPage: React.FC = () => {
                   ) : (
                     messages.map((m) => {
                       const isMine = m.senderUserId === user?.id;
+                      const isPending = m.id.startsWith('temp-');
                       return (
                         <div
                           key={m.id}
@@ -262,11 +414,12 @@ export const ParentCommunicationPage: React.FC = () => {
                             borderRadius: 12,
                             background: isMine ? 'var(--brand-primary)' : 'var(--bg-muted)',
                             color: isMine ? '#ffffff' : 'var(--text-primary)',
+                            opacity: isPending ? 0.85 : 1,
                           }}
                         >
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                             <div style={{ fontSize: '0.92rem', whiteSpace: 'pre-wrap' }}>{m.body}</div>
-                            {isMine && !isParentBlockedByBroadcast && (
+                            {isMine && !isParentBlockedByBroadcast && !isPending && (
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                                 <button
                                   type="button"
@@ -311,7 +464,7 @@ export const ParentCommunicationPage: React.FC = () => {
                             )}
                           </div>
                           <div style={{ fontSize: '0.7rem', opacity: 0.78, marginTop: 4 }}>
-                            {formatDateTime(m.createdAt)} {isMine && m.isRead ? '• Read' : ''}
+                            {isPending ? 'Sending...' : formatDateTime(m.createdAt)} {isMine && m.isRead ? '• Read' : ''}
                           </div>
                         </div>
                       );
@@ -375,7 +528,7 @@ export const ParentCommunicationPage: React.FC = () => {
                     }
                     disabled={Boolean(isParentBlockedByBroadcast)}
                   />
-                  <Button type="submit" variant="accent" disabled={Boolean(isParentBlockedByBroadcast) || !draft.trim()}>
+                  <Button type="submit" variant="accent" disabled={Boolean(isParentBlockedByBroadcast) || submitting || !draft.trim()}>
                     <Send size={15} /> {editingMessage ? 'Save' : 'Send'}
                   </Button>
                 </form>

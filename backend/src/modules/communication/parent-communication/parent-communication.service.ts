@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { NotificationCategory, PriorityLevel, RoleCode } from '@shared/enums';
@@ -8,6 +8,8 @@ import { SendMessageDto, UpdateMessageDto } from './parent-communication.dto';
 
 @Injectable()
 export class ParentCommunicationService {
+  private readonly logger = new Logger(ParentCommunicationService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: CoreNotificationsService,
@@ -254,8 +256,18 @@ export class ParentCommunicationService {
     const schoolId = resolveEffectiveSchoolId(user);
     await this.assertMessagingAllowed(schoolId, user);
 
+    const trimmedBody = dto.body.trim();
+    if (!trimmedBody) {
+      throw new BadRequestException('Message body cannot be empty.');
+    }
+
     let thread = dto.threadId
-      ? await this.prisma.messageThread.findFirst({ where: { id: dto.threadId, schoolId } })
+      ? await this.prisma.messageThread.findFirst({
+          where: { id: dto.threadId, schoolId },
+          include: {
+            student: { select: { id: true, schoolId: true, sectionId: true, isActive: true } },
+          },
+        })
       : null;
 
     if (!thread) {
@@ -270,16 +282,20 @@ export class ParentCommunicationService {
       if (user.role === RoleCode.PARENT) {
         parentUserId = user.userId;
         teacherUserId = dto.receiverUserId;
-        const assignment = await this.prisma.staffAssignment.findFirst({
-          where: {
-            schoolId,
-            sectionId: student.sectionId,
-            staff: { userId: teacherUserId },
-          },
-        });
-        const classTeacher = await this.prisma.section.findFirst({
-          where: { id: student.sectionId, classTeacher: { userId: teacherUserId } },
-        });
+        const [assignment, classTeacher] = await Promise.all([
+          this.prisma.staffAssignment.findFirst({
+            where: {
+              schoolId,
+              sectionId: student.sectionId,
+              staff: { userId: teacherUserId },
+            },
+            select: { id: true },
+          }),
+          this.prisma.section.findFirst({
+            where: { id: student.sectionId, classTeacher: { userId: teacherUserId } },
+            select: { id: true },
+          }),
+        ]);
         if (!assignment && !classTeacher) {
           throw new ForbiddenException('Parents may only message teachers assigned to their child’s class.');
         }
@@ -294,7 +310,7 @@ export class ParentCommunicationService {
         }
       }
 
-      thread = await this.prisma.messageThread.upsert({
+      const upsertedThread = await this.prisma.messageThread.upsert({
         where: {
           schoolId_studentId_parentUserId_teacherUserId: {
             schoolId,
@@ -311,12 +327,24 @@ export class ParentCommunicationService {
           teacherUserId,
         },
       });
+      thread = {
+        ...upsertedThread,
+        student: { id: student.id, schoolId: student.schoolId, sectionId: student.sectionId, isActive: true },
+      };
     } else {
       const isParticipant = thread.parentUserId === user.userId || thread.teacherUserId === user.userId;
       if (!isParticipant) {
         throw new ForbiddenException('You cannot post into this conversation thread.');
       }
-      await assertStudentAccess(this.prisma, user, thread.studentId);
+      if (!thread.student || thread.student.isActive === false) {
+        throw new NotFoundException('Student not found.');
+      }
+      if (user.role === RoleCode.PARENT && !user.linkedStudentIds.includes(thread.studentId)) {
+        throw new ForbiddenException('Parents may only access their linked children.');
+      }
+      if (user.role === RoleCode.TEACHER && !user.assignedSectionIds.includes(thread.student.sectionId)) {
+        throw new ForbiddenException('Teachers may only access students in their assigned classes.');
+      }
     }
 
     const receiverUserId =
@@ -329,7 +357,7 @@ export class ParentCommunicationService {
           threadId: thread.id,
           senderUserId: user.userId,
           receiverUserId,
-          body: dto.body.trim(),
+          body: trimmedBody,
           attachmentFileId: dto.attachmentFileId ?? null,
         },
         include: {
@@ -346,17 +374,21 @@ export class ParentCommunicationService {
       return created;
     });
 
-    await this.notificationsService.dispatchToUsers({
-      schoolId,
-      recipientUserIds: [receiverUserId],
-      studentId: thread.studentId,
-      title: `New Message from ${user.fullName}`,
-      body: dto.body.trim().slice(0, 140),
-      category: NotificationCategory.MESSAGE,
-      priority: PriorityLevel.NORMAL,
-      referenceType: 'MESSAGE_THREAD',
-      referenceId: thread.id,
-    });
+    void this.notificationsService
+      .dispatchToUsers({
+        schoolId,
+        recipientUserIds: [receiverUserId],
+        studentId: thread.studentId,
+        title: `New Message from ${user.fullName}`,
+        body: trimmedBody.slice(0, 140),
+        category: NotificationCategory.MESSAGE,
+        priority: PriorityLevel.NORMAL,
+        referenceType: 'MESSAGE_THREAD',
+        referenceId: thread.id,
+      })
+      .catch((err) => {
+        this.logger.warn(`Failed to dispatch message notification for thread ${thread.id}: ${err}`);
+      });
 
     return message;
   }
