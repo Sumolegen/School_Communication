@@ -267,4 +267,8 @@ export const communicationService = {
     const { data } = await apiClient.post<DirectMessageItem>('/messages/send', payload);
     return data;
   },
+  updateMessage: async (messageId: string, payload: { body: string }) => {
+    const { data } = await apiClient.patch<DirectMessageItem>(`/messages/${messageId}`, payload);
+    return data;
+  },
 };

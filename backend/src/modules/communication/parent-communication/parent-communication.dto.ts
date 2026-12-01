@@ -20,3 +20,8 @@ export class SendMessageDto {
   @IsUUID()
   attachmentFileId?: string;
 }
+
+export class UpdateMessageDto {
+  @IsString()
+  body!: string;
+}

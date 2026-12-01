@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Lock, MessageSquare, Send } from 'lucide-react';
+import { Lock, MessageSquare, Pencil, Send, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -31,6 +31,7 @@ export const ParentCommunicationPage: React.FC = () => {
   const [activeThreadId, setActiveThreadId] = useState<string>('');
   const [messages, setMessages] = useState<DirectMessageItem[]>([]);
   const [draft, setDraft] = useState('');
+  const [editingMessage, setEditingMessage] = useState<DirectMessageItem | null>(null);
   const [selectedContactKey, setSelectedContactKey] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -79,10 +80,20 @@ export const ParentCommunicationPage: React.FC = () => {
     e.preventDefault();
     if (!draft.trim()) return;
     try {
-      if (activeThreadId) {
+      if (editingMessage) {
+        const updated = await communicationService.updateMessage(editingMessage.id, { body: draft.trim() });
+        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        setEditingMessage(null);
+        setDraft('');
+        const threadList = await communicationService.listThreads(activeStudent?.id);
+        setThreads(threadList);
+        showToast('success', 'Message updated.');
+      } else if (activeThreadId) {
         await communicationService.sendMessage({ threadId: activeThreadId, body: draft.trim() });
         setDraft('');
         await loadMessages(activeThreadId);
+        const threadList = await communicationService.listThreads(activeStudent?.id);
+        setThreads(threadList);
       } else if (selectedContactKey) {
         const contact = contacts.find((c) => `${c.userId}_${c.studentId ?? ''}` === selectedContactKey);
         if (!contact) return;
@@ -148,6 +159,8 @@ export const ParentCommunicationPage: React.FC = () => {
                 onChange={(e) => {
                   setSelectedContactKey(e.target.value);
                   setActiveThreadId('');
+                  setEditingMessage(null);
+                  setDraft('');
                   setMessages([]);
                 }}
               >
@@ -176,6 +189,8 @@ export const ParentCommunicationPage: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setSelectedContactKey('');
+                        setEditingMessage(null);
+                        setDraft('');
                         setActiveThreadId(t.id);
                       }}
                       style={{
@@ -232,7 +247,33 @@ export const ParentCommunicationPage: React.FC = () => {
                             color: isMine ? '#ffffff' : 'var(--text-primary)',
                           }}
                         >
-                          <div style={{ fontSize: '0.92rem' }}>{m.body}</div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                            <div style={{ fontSize: '0.92rem', whiteSpace: 'pre-wrap' }}>{m.body}</div>
+                            {isMine && !isParentBlockedByBroadcast && (
+                              <button
+                                type="button"
+                                title="Edit message"
+                                aria-label="Edit message"
+                                onClick={() => {
+                                  setEditingMessage(m);
+                                  setDraft(m.body);
+                                }}
+                                style={{
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: '#ffffff',
+                                  opacity: 0.78,
+                                  cursor: 'pointer',
+                                  padding: 2,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <Pencil size={13} />
+                              </button>
+                            )}
+                          </div>
                           <div style={{ fontSize: '0.7rem', opacity: 0.78, marginTop: 4 }}>
                             {formatDateTime(m.createdAt)} {isMine && m.isRead ? '• Read' : ''}
                           </div>
@@ -242,6 +283,45 @@ export const ParentCommunicationPage: React.FC = () => {
                   )}
                 </div>
 
+                {editingMessage && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '6px 10px',
+                      marginBottom: 8,
+                      borderRadius: 8,
+                      background: 'var(--brand-primary-soft)',
+                      color: 'var(--brand-primary)',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <span>Editing sent message</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingMessage(null);
+                        setDraft('');
+                      }}
+                      aria-label="Cancel editing"
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <X size={14} /> Cancel
+                    </button>
+                  </div>
+                )}
+
                 <form
                   onSubmit={handleSendInThread}
                   style={{ display: 'flex', gap: 10, paddingTop: 12, borderTop: '1px solid var(--border-color)' }}
@@ -250,11 +330,17 @@ export const ParentCommunicationPage: React.FC = () => {
                     className="input"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={isParentBlockedByBroadcast ? 'Broadcast mode active (replies disabled)' : 'Type your message...'}
+                    placeholder={
+                      isParentBlockedByBroadcast
+                        ? 'Broadcast mode active (replies disabled)'
+                        : editingMessage
+                          ? 'Edit your message...'
+                          : 'Type your message...'
+                    }
                     disabled={Boolean(isParentBlockedByBroadcast)}
                   />
                   <Button type="submit" variant="accent" disabled={Boolean(isParentBlockedByBroadcast) || !draft.trim()}>
-                    <Send size={15} /> Send
+                    <Send size={15} /> {editingMessage ? 'Save' : 'Send'}
                   </Button>
                 </form>
               </>

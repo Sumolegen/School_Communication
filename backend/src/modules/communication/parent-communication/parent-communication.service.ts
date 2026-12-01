@@ -4,7 +4,7 @@ import { CoreNotificationsService } from '@core/notifications/notifications.serv
 import { NotificationCategory, PriorityLevel, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { assertStudentAccess, resolveEffectiveSchoolId } from '@shared/utils';
-import { SendMessageDto } from './parent-communication.dto';
+import { SendMessageDto, UpdateMessageDto } from './parent-communication.dto';
 
 @Injectable()
 export class ParentCommunicationService {
@@ -227,8 +227,7 @@ export class ParentCommunicationService {
     return [];
   }
 
-  async sendMessage(dto: SendMessageDto, user: AuthUser) {
-    const schoolId = resolveEffectiveSchoolId(user);
+  private async assertMessagingAllowed(schoolId: string, user: AuthUser) {
     const school = await this.prisma.school.findUnique({ where: { id: schoolId } });
     if (!school) throw new NotFoundException('School not found.');
 
@@ -249,6 +248,11 @@ export class ParentCommunicationService {
         }
       }
     }
+  }
+
+  async sendMessage(dto: SendMessageDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    await this.assertMessagingAllowed(schoolId, user);
 
     let thread = dto.threadId
       ? await this.prisma.messageThread.findFirst({ where: { id: dto.threadId, schoolId } })
@@ -355,5 +359,37 @@ export class ParentCommunicationService {
     });
 
     return message;
+  }
+
+  async updateMessage(messageId: string, dto: UpdateMessageDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    await this.assertMessagingAllowed(schoolId, user);
+
+    const trimmedBody = dto.body.trim();
+    if (!trimmedBody) {
+      throw new BadRequestException('Message body cannot be empty.');
+    }
+
+    const existing = await this.prisma.message.findFirst({
+      where: { id: messageId, schoolId },
+      include: { thread: { select: { id: true, studentId: true } } },
+    });
+    if (!existing) {
+      throw new NotFoundException('Message not found.');
+    }
+    if (existing.senderUserId !== user.userId) {
+      throw new ForbiddenException('You can only edit messages you sent.');
+    }
+
+    await assertStudentAccess(this.prisma, user, existing.thread.studentId);
+
+    return this.prisma.message.update({
+      where: { id: existing.id },
+      data: { body: trimmedBody },
+      include: {
+        senderUser: { select: { id: true, fullName: true } },
+        attachmentFile: { select: { id: true, originalName: true, publicUrl: true } },
+      },
+    });
   }
 }

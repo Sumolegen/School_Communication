@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '@shared/decorators/current-user.decorator';
 import { RequirePermissions } from '@shared/decorators/permissions.decorator';
 import { AuthUser } from '@shared/interfaces';
 import { ParseUuidPipe } from '@shared/pipes/parse-uuid.pipe';
-import { SendMessageDto } from './parent-communication.dto';
+import { SendMessageDto, UpdateMessageDto } from './parent-communication.dto';
 import { ParentCommunicationService } from './parent-communication.service';
 
 @Controller('messages')
@@ -34,5 +34,15 @@ export class ParentCommunicationController {
   @Post('send')
   sendMessage(@Body() dto: SendMessageDto, @CurrentUser() user: AuthUser) {
     return this.service.sendMessage(dto, user);
+  }
+
+  @RequirePermissions('MESSAGE_SEND')
+  @Patch(':messageId')
+  updateMessage(
+    @Param('messageId', ParseUuidPipe) messageId: string,
+    @Body() dto: UpdateMessageDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateMessage(messageId, dto, user);
   }
 }
