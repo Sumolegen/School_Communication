@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BarChart } from '@/components/charts/BarChart';
-import { LineTrendChart } from '@/components/charts/LineTrendChart';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -89,9 +88,10 @@ export const StudentPerformancePage: React.FC = () => {
               sublabel: `${s.assessmentsCount} test(s)`,
             }))}
           />
-          <LineTrendChart
+          <BarChart
             title="Term Trend"
-            points={data.termTrend.map((t) => ({ label: t.termName, value: t.percentage }))}
+            orientation="vertical"
+            items={data.termTrend.map((t) => ({ label: t.termName, value: t.percentage }))}
           />
         </div>
       )}

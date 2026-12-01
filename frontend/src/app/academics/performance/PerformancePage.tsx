@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { LineTrendChart } from '@/components/charts/LineTrendChart';
+import { BarChart } from '@/components/charts/BarChart';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -107,9 +107,14 @@ export const PerformancePage: React.FC = () => {
         <EmptyState title="No term exam history available yet" />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <LineTrendChart
+          <BarChart
             title={`Academic Trajectory — ${data.studentName}`}
-            points={data.terms.map((t) => ({ label: t.termName, value: t.overallPercentage }))}
+            orientation="vertical"
+            items={data.terms.map((t) => ({
+              label: t.termName,
+              value: t.overallPercentage,
+              sublabel: `${t.totalObtained}/${t.totalMax}`,
+            }))}
           />
           {data.terms.map((term) => (
             <div key={term.termId} className="card">
