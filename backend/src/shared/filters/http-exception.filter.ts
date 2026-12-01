@@ -1,4 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { isTransientDbConnectionError } from '@config/prisma.service';
 import { Request, Response } from 'express';
 
 @Catch()
@@ -24,6 +25,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
         message = (resObj.message as string | string[]) ?? exception.message;
         error = (resObj.error as string) ?? exception.name;
       }
+    } else if (isTransientDbConnectionError(exception)) {
+      this.logger.warn(
+        exception instanceof Error ? exception.message : 'Database connection temporarily unreachable',
+      );
+      status = HttpStatus.SERVICE_UNAVAILABLE;
+      error = 'ServiceUnavailable';
+      message = 'Database connection temporarily unavailable. Please check network connectivity and retry.';
     } else if (exception instanceof Error) {
       this.logger.error(exception.message, exception.stack);
       message = exception.message;

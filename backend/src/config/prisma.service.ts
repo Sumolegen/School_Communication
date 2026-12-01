@@ -1,6 +1,35 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 
+const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+
+export function isTransientDbConnectionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const errObj = error as { code?: unknown; message?: unknown };
+  if (typeof errObj.code === 'string' && TRANSIENT_PRISMA_CODES.has(errObj.code)) {
+    return true;
+  }
+  const msg = typeof errObj.message === 'string' ? errObj.message : '';
+  return /Can't reach database server|Server has closed the connection|Timed out fetching a new connection|ECONNRESET|ETIMEDOUT/i.test(
+    msg,
+  );
+}
+
+export async function withDbConnectionRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= maxRetries || !isTransientDbConnectionError(error)) {
+        throw error;
+      }
+      attempt += 1;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 350));
+    }
+  }
+}
+
 function buildSafeDatabaseUrl(rawUrl?: string): string | undefined {
   if (!rawUrl) return undefined;
   try {
@@ -13,7 +42,10 @@ function buildSafeDatabaseUrl(rawUrl?: string): string | undefined {
         parsed.searchParams.set('connection_limit', parsed.port === '6543' ? '5' : '3');
       }
       if (!parsed.searchParams.has('pool_timeout')) {
-        parsed.searchParams.set('pool_timeout', '20');
+        parsed.searchParams.set('pool_timeout', '30');
+      }
+      if (!parsed.searchParams.has('connect_timeout')) {
+        parsed.searchParams.set('connect_timeout', '15');
       }
       if (!parsed.searchParams.has('connect_timeout')) {
         parsed.searchParams.set('connect_timeout', '30');
@@ -45,6 +77,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (process.env.SKIP_DB_CONNECT === 'true') {
       return;
     }
+<<<<<<< HEAD
 
     const maxAttempts = 4;
     const retryDelayMs = 2000;
@@ -70,6 +103,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
       }
     }
+=======
+    await withDbConnectionRetry(() => this.$connect(), 2);
+>>>>>>> origin/sumathi
   }
 
   async onModuleDestroy(): Promise<void> {

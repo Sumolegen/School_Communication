@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { NotificationCategory, PriorityLevel, RoleCode } from '@shared/enums';
@@ -8,6 +8,8 @@ import { SendMessageDto, UpdateMessageDto } from './parent-communication.dto';
 
 @Injectable()
 export class ParentCommunicationService {
+  private readonly logger = new Logger(ParentCommunicationService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: CoreNotificationsService,
@@ -137,16 +139,16 @@ export class ParentCommunicationService {
       if (!targetStudentId) return [];
       const student = await assertStudentAccess(this.prisma, user, targetStudentId);
 
-      const [assignments, section] = await Promise.all([
-        this.prisma.staffAssignment.findMany({
-          where: { schoolId, sectionId: student.sectionId, staff: { isActive: true } },
+      const [teachers, section] = await Promise.all([
+        this.prisma.staffProfile.findMany({
+          where: { schoolId, isActive: true, isTeacher: true },
           include: {
-            staff: {
-              include: {
-                user: { select: { id: true, fullName: true } },
-              },
+            user: { select: { id: true, fullName: true } },
+            staffAssignments: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+              include: { subject: { select: { id: true, name: true } } },
             },
-            subject: { select: { id: true, name: true } },
           },
         }),
         this.prisma.section.findUnique({
@@ -160,28 +162,34 @@ export class ParentCommunicationService {
       ]);
 
       const teacherMap = new Map<string, { userId: string; fullName: string; designation: string; subjects: string[] }>();
-      for (const a of assignments) {
-        const key = a.staff.user.id;
+      for (const t of teachers) {
+        const latest = t.staffAssignments[0];
+        if (!latest || latest.sectionId !== student.sectionId) continue;
+        const key = t.user.id;
         const entry = teacherMap.get(key) ?? {
-          userId: a.staff.user.id,
-          fullName: a.staff.user.fullName,
-          designation: a.staff.designation,
+          userId: t.user.id,
+          fullName: t.user.fullName,
+          designation: t.designation,
           subjects: [],
         };
-        if (a.subject) entry.subjects.push(a.subject.name);
-        else if (a.isClassTeacher) entry.subjects.push('Class Teacher');
+        if (latest.subject) entry.subjects.push(latest.subject.name);
+        else if (latest.isClassTeacher) entry.subjects.push('Class Teacher');
         teacherMap.set(key, entry);
       }
       if (section?.classTeacher?.isActive) {
         const ct = section.classTeacher;
-        const key = ct.user.id;
-        if (!teacherMap.has(key)) {
-          teacherMap.set(key, {
-            userId: ct.user.id,
-            fullName: ct.user.fullName,
-            designation: ct.designation,
-            subjects: ['Class Teacher'],
-          });
+        const matched = teachers.find((t) => t.id === ct.id);
+        const latestCt = matched?.staffAssignments[0];
+        if (!latestCt || latestCt.sectionId === student.sectionId) {
+          const key = ct.user.id;
+          if (!teacherMap.has(key)) {
+            teacherMap.set(key, {
+              userId: ct.user.id,
+              fullName: ct.user.fullName,
+              designation: ct.designation,
+              subjects: ['Class Teacher'],
+            });
+          }
         }
       }
       return Array.from(teacherMap.values());
@@ -204,24 +212,32 @@ export class ParentCommunicationService {
         include: {
           section: { include: { schoolClass: true } },
           parentLinks: {
+            orderBy: [{ isPrimary: 'desc' }, { updatedAt: 'desc' }],
             include: {
-              parentUser: { select: { id: true, fullName: true } },
+              parentUser: { select: { id: true, fullName: true, phone: true } },
             },
           },
         },
         orderBy: { fullName: 'asc' },
       });
 
-      return students.flatMap((stu) =>
-        stu.parentLinks.map((link) => ({
-          studentId: stu.id,
-          studentName: stu.fullName,
-          className: `${stu.section.schoolClass.name} - ${stu.section.name}`,
-          userId: link.parentUser.id,
-          fullName: link.parentUser.fullName,
-          relationship: link.relationship,
-        })),
-      );
+      return students.flatMap((stu) => {
+        if (stu.parentLinks.length === 0) return [];
+        const activeLink =
+          (stu.guardianPhone
+            ? stu.parentLinks.find((l) => l.parentUser.phone === stu.guardianPhone)
+            : undefined) ?? stu.parentLinks[0];
+        return [
+          {
+            studentId: stu.id,
+            studentName: stu.fullName,
+            className: `${stu.section.schoolClass.name} - ${stu.section.name}`,
+            userId: activeLink.parentUser.id,
+            fullName: activeLink.parentUser.fullName,
+            relationship: activeLink.relationship,
+          },
+        ];
+      });
     }
 
     return [];
@@ -254,8 +270,18 @@ export class ParentCommunicationService {
     const schoolId = resolveEffectiveSchoolId(user);
     await this.assertMessagingAllowed(schoolId, user);
 
+    const trimmedBody = dto.body.trim();
+    if (!trimmedBody) {
+      throw new BadRequestException('Message body cannot be empty.');
+    }
+
     let thread = dto.threadId
-      ? await this.prisma.messageThread.findFirst({ where: { id: dto.threadId, schoolId } })
+      ? await this.prisma.messageThread.findFirst({
+          where: { id: dto.threadId, schoolId },
+          include: {
+            student: { select: { id: true, schoolId: true, sectionId: true, isActive: true } },
+          },
+        })
       : null;
 
     if (!thread) {
@@ -270,17 +296,22 @@ export class ParentCommunicationService {
       if (user.role === RoleCode.PARENT) {
         parentUserId = user.userId;
         teacherUserId = dto.receiverUserId;
-        const assignment = await this.prisma.staffAssignment.findFirst({
-          where: {
-            schoolId,
-            sectionId: student.sectionId,
-            staff: { userId: teacherUserId },
-          },
-        });
-        const classTeacher = await this.prisma.section.findFirst({
-          where: { id: student.sectionId, classTeacher: { userId: teacherUserId } },
-        });
-        if (!assignment && !classTeacher) {
+        const [teacherStaff, classTeacher] = await Promise.all([
+          this.prisma.staffProfile.findFirst({
+            where: { schoolId, isActive: true, userId: teacherUserId },
+            include: {
+              staffAssignments: { orderBy: { createdAt: 'desc' }, take: 1, select: { sectionId: true } },
+            },
+          }),
+          this.prisma.section.findFirst({
+            where: { id: student.sectionId, classTeacher: { userId: teacherUserId, isActive: true } },
+            select: { id: true },
+          }),
+        ]);
+        const latestSectionId = teacherStaff?.staffAssignments[0]?.sectionId;
+        const isAssignedToSection =
+          latestSectionId !== undefined ? latestSectionId === student.sectionId : Boolean(classTeacher);
+        if (!isAssignedToSection) {
           throw new ForbiddenException('Parents may only message teachers assigned to their child’s class.');
         }
       } else {
@@ -294,7 +325,7 @@ export class ParentCommunicationService {
         }
       }
 
-      thread = await this.prisma.messageThread.upsert({
+      const upsertedThread = await this.prisma.messageThread.upsert({
         where: {
           schoolId_studentId_parentUserId_teacherUserId: {
             schoolId,
@@ -311,12 +342,24 @@ export class ParentCommunicationService {
           teacherUserId,
         },
       });
+      thread = {
+        ...upsertedThread,
+        student: { id: student.id, schoolId: student.schoolId, sectionId: student.sectionId, isActive: true },
+      };
     } else {
       const isParticipant = thread.parentUserId === user.userId || thread.teacherUserId === user.userId;
       if (!isParticipant) {
         throw new ForbiddenException('You cannot post into this conversation thread.');
       }
-      await assertStudentAccess(this.prisma, user, thread.studentId);
+      if (!thread.student || thread.student.isActive === false) {
+        throw new NotFoundException('Student not found.');
+      }
+      if (user.role === RoleCode.PARENT && !user.linkedStudentIds.includes(thread.studentId)) {
+        throw new ForbiddenException('Parents may only access their linked children.');
+      }
+      if (user.role === RoleCode.TEACHER && !user.assignedSectionIds.includes(thread.student.sectionId)) {
+        throw new ForbiddenException('Teachers may only access students in their assigned classes.');
+      }
     }
 
     const receiverUserId =
@@ -329,7 +372,7 @@ export class ParentCommunicationService {
           threadId: thread.id,
           senderUserId: user.userId,
           receiverUserId,
-          body: dto.body.trim(),
+          body: trimmedBody,
           attachmentFileId: dto.attachmentFileId ?? null,
         },
         include: {
@@ -346,17 +389,21 @@ export class ParentCommunicationService {
       return created;
     });
 
-    await this.notificationsService.dispatchToUsers({
-      schoolId,
-      recipientUserIds: [receiverUserId],
-      studentId: thread.studentId,
-      title: `New Message from ${user.fullName}`,
-      body: dto.body.trim().slice(0, 140),
-      category: NotificationCategory.MESSAGE,
-      priority: PriorityLevel.NORMAL,
-      referenceType: 'MESSAGE_THREAD',
-      referenceId: thread.id,
-    });
+    void this.notificationsService
+      .dispatchToUsers({
+        schoolId,
+        recipientUserIds: [receiverUserId],
+        studentId: thread.studentId,
+        title: `New Message from ${user.fullName}`,
+        body: trimmedBody.slice(0, 140),
+        category: NotificationCategory.MESSAGE,
+        priority: PriorityLevel.NORMAL,
+        referenceType: 'MESSAGE_THREAD',
+        referenceId: thread.id,
+      })
+      .catch((err) => {
+        this.logger.warn(`Failed to dispatch message notification for thread ${thread.id}: ${err}`);
+      });
 
     return message;
   }
