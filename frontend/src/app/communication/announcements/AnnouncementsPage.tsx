@@ -42,10 +42,10 @@ export const AnnouncementsPage: React.FC = () => {
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
   const [attachment, setAttachment] = useState<FileMeta | null>(null);
 
-  const canPublish = hasPermission('ANNOUNCEMENT_PUBLISH');
+  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const canPublish = isAdmin && hasPermission('ANNOUNCEMENT_PUBLISH');
 
-  const canModifyItem = (item: AnnouncementItem) =>
-    canPublish && (user?.role !== 'TEACHER' || item.createdBy?.id === user.id);
+  const canModifyItem = (_item: AnnouncementItem) => canPublish;
 
   const loadData = useCallback(async () => {
     setLoading(true);

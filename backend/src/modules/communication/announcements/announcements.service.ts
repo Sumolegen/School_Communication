@@ -103,6 +103,14 @@ export class AnnouncementsService {
     const kind = dto.kind ?? AnnouncementKind.ANNOUNCEMENT;
     const priority = dto.priority ?? PriorityLevel.NORMAL;
 
+    if (
+      kind === AnnouncementKind.ANNOUNCEMENT &&
+      user.role !== RoleCode.SCHOOL_ADMIN &&
+      user.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException('Only administrators are allowed to publish announcements.');
+    }
+
     if (user.role === RoleCode.TEACHER) {
       if (scope === TargetScope.ENTIRE_SCHOOL) {
         throw new ForbiddenException('Teachers can target assigned class sections or students, not entire school.');
@@ -194,6 +202,14 @@ export class AnnouncementsService {
     const existing = await this.prisma.announcement.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Announcement not found.');
 
+    if (
+      existing.kind === AnnouncementKind.ANNOUNCEMENT &&
+      user.role !== RoleCode.SCHOOL_ADMIN &&
+      user.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException('Only administrators are allowed to edit announcements.');
+    }
+
     if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
       throw new ForbiddenException('Teachers may only edit announcements they created.');
     }
@@ -266,6 +282,13 @@ export class AnnouncementsService {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.announcement.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Announcement not found.');
+    if (
+      existing.kind === AnnouncementKind.ANNOUNCEMENT &&
+      user.role !== RoleCode.SCHOOL_ADMIN &&
+      user.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException('Only administrators are allowed to delete announcements.');
+    }
     if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
       throw new ForbiddenException('Teachers may only delete announcements they created.');
     }

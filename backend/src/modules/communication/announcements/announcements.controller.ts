@@ -17,14 +17,14 @@ export class AnnouncementsController {
     return this.announcementsService.list(query, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ANNOUNCEMENT_PUBLISH')
   @Post()
   create(@Body() dto: CreateAnnouncementDto, @CurrentUser() user: AuthUser) {
     return this.announcementsService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ANNOUNCEMENT_PUBLISH')
   @Patch(':id')
   update(
@@ -35,7 +35,7 @@ export class AnnouncementsController {
     return this.announcementsService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ANNOUNCEMENT_PUBLISH')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
