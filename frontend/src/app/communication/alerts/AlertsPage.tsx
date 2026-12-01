@@ -34,9 +34,9 @@ export const AlertsPage: React.FC = () => {
   );
   const [sectionIds, setSectionIds] = useState<string[]>([]);
 
-  const canPublish = hasPermission('ALERT_PUBLISH');
-  const canModifyAlert = (alert: AnnouncementItem) =>
-    canPublish && (user?.role !== 'TEACHER' || alert.createdBy?.id === user.id);
+  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const canPublish = isAdmin && hasPermission('ALERT_PUBLISH');
+  const canModifyAlert = (_alert: AnnouncementItem) => canPublish;
 
   const loadAlerts = useCallback(async () => {
     setLoading(true);
