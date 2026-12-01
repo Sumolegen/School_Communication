@@ -62,6 +62,9 @@ export const ParentCommunicationPage: React.FC = () => {
   const loadThreads = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setSelectedContactKey('');
+    setEditingMessage(null);
+    setDraft('');
     try {
       const [threadList, contactList] = await Promise.all([
         communicationService.listThreads(activeStudent?.id),
@@ -69,8 +72,9 @@ export const ParentCommunicationPage: React.FC = () => {
       ]);
       setThreads(threadList);
       setContacts(contactList);
-      if (threadList[0] && !activeThreadId) {
-        setActiveThreadId(threadList[0].id);
+      setActiveThreadId(threadList[0]?.id ?? '');
+      if (!threadList[0]) {
+        setMessages([]);
       }
     } catch (err) {
       setError(getApiErrorMessage(err));

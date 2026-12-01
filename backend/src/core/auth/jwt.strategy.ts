@@ -38,7 +38,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             school: true,
             staffProfile: {
               include: {
-                staffAssignments: { select: { sectionId: true } },
+                staffAssignments: {
+                  orderBy: { createdAt: 'desc' },
+                  take: 1,
+                  select: { sectionId: true },
+                },
                 classTeacherSections: { select: { id: true } },
               },
             },
@@ -88,12 +92,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     const assignedSectionIds: string[] = user.staffProfile
-      ? Array.from(
-          new Set([
-            ...user.staffProfile.staffAssignments.map((a) => a.sectionId),
-            ...user.staffProfile.classTeacherSections.map((s) => s.id),
-          ]),
-        )
+      ? user.staffProfile.staffAssignments.length > 0
+        ? [user.staffProfile.staffAssignments[0].sectionId]
+        : Array.from(new Set(user.staffProfile.classTeacherSections.map((s) => s.id)))
       : [];
 
     return {
