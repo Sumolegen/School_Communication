@@ -1,8 +1,8 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { PrismaService } from '@config/prisma.service';
+import { isTransientDbConnectionError, PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { PermissionsService } from '@core/permissions/permissions.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -28,24 +28,34 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
-      include: {
-        role: true,
-        school: true,
-        staffProfile: {
+    let user;
+    try {
+      user = await withDbConnectionRetry(() =>
+        this.prisma.user.findUnique({
+          where: { id: payload.sub },
           include: {
-            staffAssignments: { select: { sectionId: true } },
-            classTeacherSections: { select: { id: true } },
+            role: true,
+            school: true,
+            staffProfile: {
+              include: {
+                staffAssignments: { select: { sectionId: true } },
+                classTeacherSections: { select: { id: true } },
+              },
+            },
+            studentProfile: { select: { id: true, isActive: true } },
+            parentLinks: {
+              where: { student: { isActive: true } },
+              select: { studentId: true },
+            },
           },
-        },
-        studentProfile: { select: { id: true, isActive: true } },
-        parentLinks: {
-          where: { student: { isActive: true } },
-          select: { studentId: true },
-        },
-      },
-    });
+        }),
+      );
+    } catch (error) {
+      if (isTransientDbConnectionError(error)) {
+        throw new ServiceUnavailableException('Database connection temporarily unavailable. Please retry.');
+      }
+      throw error;
+    }
 
     if (!user || !user.isActive || !user.isPreRegistered) {
       throw new UnauthorizedException('Account is inactive or not pre-registered.');
@@ -58,7 +68,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     const role = user.role.code as RoleCode;
-    const permissions = await this.permissionsService.getEffectiveRolePermissions(role, user.schoolId);
+    let permissions: string[];
+    try {
+      permissions = await withDbConnectionRetry(() =>
+        this.permissionsService.getEffectiveRolePermissions(role, user.schoolId),
+      );
+    } catch (error) {
+      if (isTransientDbConnectionError(error)) {
+        throw new ServiceUnavailableException('Database connection temporarily unavailable. Please retry.');
+      }
+      throw error;
+    }
 
     const linkedStudentIds: string[] = [];
     if (role === RoleCode.PARENT) {
