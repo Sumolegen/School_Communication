@@ -33,9 +33,10 @@ export const attendanceService = {
     return data;
   },
 
-  getReport: async (params?: { sectionId?: string; month?: string }) => {
+  getReport: async (params?: { sectionId?: string; month?: string; date?: string }) => {
     const { data } = await apiClient.get<{
       month: string;
+      date?: string;
       overallPercentage: number;
       totals: { present: number; absent: number; late: number; leave: number; halfDay?: number; total: number };
       students: Array<{
@@ -50,6 +51,8 @@ export const attendanceService = {
         halfDay?: number;
         total: number;
         percentage: number;
+        absentDates?: string[];
+        halfDayDates?: string[];
       }>;
     }>('/attendance/reports', { params });
     return data;
