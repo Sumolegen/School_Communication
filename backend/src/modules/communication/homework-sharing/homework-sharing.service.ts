@@ -38,14 +38,25 @@ export class HomeworkSharingService {
       ...(query.date ? { assignedDate: toDateOnly(query.date) } : {}),
     };
 
-    if (sectionId) {
+    if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
+      const allowed = await getStudentOrParentSectionIds(this.prisma, user);
+      if (allowed.length === 0) {
+        return buildPaginatedResult([], 0, page, limit);
+      }
+      if (sectionId) {
+        await assertSectionAccess(this.prisma, user, sectionId);
+        where.sectionId = sectionId;
+      } else {
+        where.sectionId = { in: allowed };
+      }
+    } else if (sectionId) {
       await assertSectionAccess(this.prisma, user, sectionId);
       where.sectionId = sectionId;
     } else if (user.role === RoleCode.TEACHER) {
-      where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
-    } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
-      const allowed = await getStudentOrParentSectionIds(this.prisma, user);
-      where.sectionId = { in: allowed.length ? allowed : ['__none__'] };
+      if (user.assignedSectionIds.length === 0) {
+        return buildPaginatedResult([], 0, page, limit);
+      }
+      where.sectionId = { in: user.assignedSectionIds };
     }
 
     const [items, total] = await Promise.all([

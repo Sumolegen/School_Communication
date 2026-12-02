@@ -24,6 +24,7 @@ export const HomeworkPage: React.FC = () => {
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
   const canPublish = hasPermission('HOMEWORK_PUBLISH');
+  const isStudentOrParent = user?.role === 'PARENT' || user?.role === 'STUDENT';
 
   const canModifyHw = (hw: HomeworkItem) =>
     canPublish && (user?.role !== 'TEACHER' || hw.teacher?.user.id === user.id);
@@ -51,17 +52,31 @@ export const HomeworkPage: React.FC = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (isStudentOrParent && !activeStudent) {
+      setItems([]);
+      setFromCache(false);
+      setSections([]);
+      setLoading(false);
+      return;
+    }
     try {
       const [hwRes, secRes, subjRes] = await Promise.all([
-        homeworkService.list({
-          studentId: activeStudent?.id,
-          subjectId: subjectFilter || undefined,
-          date: dateFilter || undefined,
-        }),
-        studentsService.listSections().catch(() => []),
+        homeworkService.list(
+          {
+            studentId: activeStudent?.id,
+            subjectId: subjectFilter || undefined,
+            date: dateFilter || undefined,
+          },
+          { scopeKey: user?.id },
+        ),
+        isStudentOrParent ? Promise.resolve([]) : studentsService.listSections().catch(() => []),
         academicsService.listSubjects().catch(() => []),
       ]);
-      setItems(hwRes.data.items);
+      const scopedItems =
+        isStudentOrParent && activeStudent
+          ? hwRes.data.items.filter((hw) => hw.section?.id === activeStudent.sectionId)
+          : hwRes.data.items;
+      setItems(scopedItems);
       setFromCache(hwRes.fromOfflineCache);
       setSections(secRes);
       setSubjects(subjRes);
@@ -72,7 +87,7 @@ export const HomeworkPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [activeStudent?.id, subjectFilter, dateFilter]);
+  }, [isStudentOrParent, user?.id, activeStudent?.id, activeStudent?.sectionId, subjectFilter, dateFilter]);
 
   useEffect(() => {
     void loadData();
@@ -234,7 +249,14 @@ export const HomeworkPage: React.FC = () => {
       ) : error ? (
         <ErrorState message={error} onRetry={loadData} />
       ) : items.length === 0 ? (
-        <EmptyState title="No homework assigned" description="Check back later or clear active filters." />
+        <EmptyState
+          title="No homework assigned"
+          description={
+            isStudentOrParent && !activeStudent
+              ? 'No student is assigned to your account yet.'
+              : 'Check back later or clear active filters.'
+          }
+        />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           {Object.entries(grouped).map(([dateKey, list]) => (

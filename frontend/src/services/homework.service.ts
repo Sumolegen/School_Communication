@@ -11,8 +11,18 @@ function clearHomeworkCache(): void {
 }
 
 export const homeworkService = {
-  list: async (params?: { sectionId?: string; subjectId?: string; studentId?: string; date?: string; page?: number }) => {
-    const cacheKey = `homework_${params?.studentId ?? params?.sectionId ?? 'all'}`;
+  list: async (
+    params?: { sectionId?: string; subjectId?: string; studentId?: string; date?: string; page?: number },
+    options?: { scopeKey?: string },
+  ) => {
+    const cacheParts = [
+      options?.scopeKey ?? 'anon',
+      params?.studentId ?? params?.sectionId ?? 'all',
+      params?.subjectId ?? 'all-subjects',
+      params?.date ?? 'all-dates',
+      String(params?.page ?? 1),
+    ];
+    const cacheKey = `homework_${cacheParts.join('_')}`;
     try {
       const { data } = await apiClient.get<PaginatedResponse<HomeworkItem>>('/homework', { params });
       saveOfflineCache(cacheKey, data);
