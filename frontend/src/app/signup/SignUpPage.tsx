@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, GraduationCap, ShieldCheck, UserCheck, UserPlus, Users } from 'lucide-react';
+import { Building2, ShieldCheck, UserCheck, UserPlus, Users } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { PasswordInput } from '@/components/forms/PasswordInput';
 import { ROUTES, UI_STRINGS } from '@/constants';
@@ -265,7 +265,6 @@ export const SignUpPage: React.FC = () => {
                 <div style={{ display: 'flex', gap: 6, height: 36 }}>
                   {[
                     { code: 'PARENT' as RoleCode, label: 'Parent', icon: Users },
-                    { code: 'STUDENT' as RoleCode, label: 'Student', icon: GraduationCap },
                     { code: 'TEACHER' as RoleCode, label: 'Teacher', icon: UserCheck },
                   ].map(({ code, label, icon: Icon }) => (
                     <button
