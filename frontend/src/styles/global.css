@@ -30,13 +30,17 @@ textarea {
 }
 
 .app-shell {
+  height: 100vh;
   min-height: 100vh;
   display: flex;
+  overflow: hidden;
   background: var(--bg-page);
 }
 
 .sidebar {
   width: 264px;
+  height: 100%;
+  min-height: 0;
   background: var(--brand-primary);
   color: #ffffff;
   display: flex;
@@ -48,12 +52,16 @@ textarea {
 .main-area {
   flex: 1;
   min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
 
 .topbar {
   height: 68px;
+  flex-shrink: 0;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-color);
   display: flex;
@@ -242,6 +250,11 @@ textarea {
 }
 
 @media print {
+  .app-shell,
+  .main-area {
+    height: auto;
+    overflow: visible;
+  }
   .sidebar,
   .topbar,
   .bottom-nav,

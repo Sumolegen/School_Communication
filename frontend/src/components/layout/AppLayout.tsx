@@ -6,26 +6,27 @@ import { TopBar } from './TopBar';
 
 export const AppLayout: React.FC = () => {
   const { pathname, search, key } = useLocation();
+  const mainAreaRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
-    const scrollToTop = () => {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
+    const scrollContentToTop = () => {
+      if (mainAreaRef.current) {
+        mainAreaRef.current.scrollTop = 0;
+      }
       if (mainRef.current) {
         mainRef.current.scrollTop = 0;
       }
     };
-    scrollToTop();
-    const rafId = window.requestAnimationFrame(scrollToTop);
+    scrollContentToTop();
+    const rafId = window.requestAnimationFrame(scrollContentToTop);
     return () => window.cancelAnimationFrame(rafId);
   }, [pathname, search, key]);
 
   return (
     <div className="app-shell">
       <Sidebar />
-      <div className="main-area">
+      <div ref={mainAreaRef} className="main-area">
         <TopBar />
         <main ref={mainRef} className="page-content">
           <Outlet />
