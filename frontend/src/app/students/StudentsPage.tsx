@@ -60,9 +60,15 @@ export const StudentsPage: React.FC = () => {
 
   const [studentModal, setStudentModal] = useState(false);
   const [classModal, setClassModal] = useState(false);
+  const [editSectionModal, setEditSectionModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState<StudentRecord | null>(null);
   const [deletingStudent, setDeletingStudent] = useState<StudentRecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+
+  const [editSecTargetId, setEditSecTargetId] = useState('');
+  const [editSecClassName, setEditSecClassName] = useState('');
+  const [editSecName, setEditSecName] = useState('');
+  const [savingSection, setSavingSection] = useState(false);
 
   const [admissionNo, setAdmissionNo] = useState('');
   const [fullName, setFullName] = useState('');
@@ -216,6 +222,52 @@ export const StudentsPage: React.FC = () => {
     }
   };
 
+  const openEditSectionModal = (targetId?: string) => {
+    const chosen = sections.find((s) => s.id === (targetId || sectionFilter)) ?? sections[0];
+    if (!chosen) {
+      showToast('error', 'No sections available to edit.');
+      return;
+    }
+    setEditSecTargetId(chosen.id);
+    setEditSecClassName(chosen.schoolClass?.name ?? '');
+    setEditSecName(chosen.name);
+    setEditSectionModal(true);
+  };
+
+  const handleUpdateSection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editSecTargetId || savingSection) return;
+    const nextClassName = editSecClassName.trim();
+    const nextSectionName = editSecName.trim();
+    if (!nextSectionName || !nextClassName) {
+      showToast('error', 'Both Class Name and Section Name are required.');
+      return;
+    }
+
+    const currentSection = sections.find((s) => s.id === editSecTargetId);
+    const classChanged = currentSection ? nextClassName !== (currentSection.schoolClass?.name ?? '') : true;
+
+    setSavingSection(true);
+    try {
+      await studentsService.updateSection(editSecTargetId, {
+        name: nextSectionName,
+        ...(classChanged ? { className: nextClassName } : {}),
+      });
+      showToast('success', 'Class & section updated.');
+      setEditSectionModal(false);
+      await loadData();
+    } catch (err) {
+      const msg = getApiErrorMessage(err);
+      if (msg.includes('className should not exist')) {
+        showToast('error', 'Restart the backend server (Ctrl+C then npm start) to enable Class Name editing.');
+      } else {
+        showToast('error', msg);
+      }
+    } finally {
+      setSavingSection(false);
+    }
+  };
+
   return (
     <div>
       <PageHeader
@@ -224,6 +276,11 @@ export const StudentsPage: React.FC = () => {
         actions={
           isAdmin && (
             <>
+              {sections.length > 0 && (
+                <Button variant="outline" onClick={() => openEditSectionModal()}>
+                  <Pencil size={15} /> Edit Section
+                </Button>
+              )}
               <Button variant="outline" onClick={() => setClassModal(true)}>
                 <Plus size={16} /> Add Class / Section
               </Button>
@@ -249,22 +306,37 @@ export const StudentsPage: React.FC = () => {
             }}
           />
         </div>
-        <select
-          className="select"
-          style={{ width: 'auto', minWidth: 200 }}
-          value={sectionFilter}
-          onChange={(e) => {
-            setPage(1);
-            setSectionFilter(e.target.value);
-          }}
-        >
-          <option value="">All Assigned Sections</option>
-          {sections.map((sec) => (
-            <option key={sec.id} value={sec.id}>
-              {sec.schoolClass?.name} - {sec.name}
-            </option>
-          ))}
-        </select>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <select
+            className="select"
+            style={{ width: 'auto', minWidth: 200 }}
+            value={sectionFilter}
+            onChange={(e) => {
+              setPage(1);
+              setSectionFilter(e.target.value);
+            }}
+          >
+            <option value="">All Assigned Sections</option>
+            {sections.map((sec) => (
+              <option key={sec.id} value={sec.id}>
+                {sec.schoolClass?.name} - {sec.name}
+              </option>
+            ))}
+          </select>
+          {isAdmin && sectionFilter && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              style={{ padding: '8px 10px' }}
+              title="Edit selected section name"
+              aria-label="Edit selected section"
+              onClick={() => openEditSectionModal(sectionFilter)}
+            >
+              <Pencil size={15} />
+            </Button>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -505,6 +577,56 @@ export const StudentsPage: React.FC = () => {
           </FormField>
           <Button type="submit" variant="accent">
             Save Class & Section
+          </Button>
+        </form>
+      </Modal>
+
+      <Modal open={editSectionModal} title="Edit Class & Section" onClose={() => setEditSectionModal(false)}>
+        <form onSubmit={handleUpdateSection}>
+          <FormField label="Select Class & Section" required>
+            <select
+              className="select"
+              value={editSecTargetId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setEditSecTargetId(nextId);
+                const chosen = sections.find((s) => s.id === nextId);
+                if (chosen) {
+                  setEditSecClassName(chosen.schoolClass?.name ?? '');
+                  setEditSecName(chosen.name);
+                }
+              }}
+              required
+            >
+              {sections.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  {sec.schoolClass?.name} - {sec.name}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <div className="grid-2">
+            <FormField label="Class Name" required>
+              <input
+                className="input"
+                value={editSecClassName}
+                onChange={(e) => setEditSecClassName(e.target.value)}
+                placeholder="e.g. Grade 6"
+                required
+              />
+            </FormField>
+            <FormField label="Section Name" required>
+              <input
+                className="input"
+                value={editSecName}
+                onChange={(e) => setEditSecName(e.target.value)}
+                placeholder="e.g. A"
+                required
+              />
+            </FormField>
+          </div>
+          <Button type="submit" variant="accent" disabled={savingSection}>
+            {savingSection ? 'Saving...' : 'Save Changes'}
           </Button>
         </form>
       </Modal>

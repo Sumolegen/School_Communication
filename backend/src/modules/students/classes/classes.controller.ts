@@ -5,7 +5,7 @@ import { Roles } from '@shared/decorators/roles.decorator';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { ParseUuidPipe } from '@shared/pipes/parse-uuid.pipe';
-import { CreateClassDto, CreateSectionDto, UpdateSectionDto } from './classes.dto';
+import { CreateClassDto, CreateSectionDto, UpdateClassDto, UpdateSectionDto } from './classes.dto';
 import { ClassesService } from './classes.service';
 
 @Controller('students/classes')
@@ -46,6 +46,17 @@ export class ClassesController {
     @Query('schoolId') schoolId?: string,
   ) {
     return this.classesService.createSection(dto, user, schoolId);
+  }
+
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @RequirePermissions('CLASS_MANAGE')
+  @Patch(':id')
+  updateClass(
+    @Param('id', ParseUuidPipe) id: string,
+    @Body() dto: UpdateClassDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.classesService.updateClass(id, dto, user);
   }
 
   @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)

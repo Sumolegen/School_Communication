@@ -52,6 +52,7 @@ export const StaffPage: React.FC = () => {
   const [assignSectionId, setAssignSectionId] = useState('');
   const [assignSubjectId, setAssignSubjectId] = useState('');
   const [isClassTeacher, setIsClassTeacher] = useState(false);
+  const [submittingAssign, setSubmittingAssign] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -102,38 +103,23 @@ export const StaffPage: React.FC = () => {
 
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!assignStaffId || !assignSectionId || submittingAssign) return;
+    setSubmittingAssign(true);
     try {
-      const targetStaff = staffList.find((s) => s.id === assignStaffId);
-      const existingAssignments = targetStaff?.staffAssignments ?? [];
-      const hasSameCombo = existingAssignments.some(
-        (a) => a.sectionId === assignSectionId && (a.subjectId ?? '') === (assignSubjectId || ''),
-      );
-
-      if (hasSameCombo) {
-        await Promise.all(existingAssignments.map((a) => staffService.deleteAssignment(a.id)));
-        await staffService.createAssignment({
-          staffId: assignStaffId,
-          sectionId: assignSectionId,
-          subjectId: assignSubjectId || undefined,
-          isClassTeacher,
-        });
-      } else {
-        await staffService.createAssignment({
-          staffId: assignStaffId,
-          sectionId: assignSectionId,
-          subjectId: assignSubjectId || undefined,
-          isClassTeacher,
-        });
-        if (existingAssignments.length > 0) {
-          await Promise.all(existingAssignments.map((a) => staffService.deleteAssignment(a.id)));
-        }
-      }
+      await staffService.createAssignment({
+        staffId: assignStaffId,
+        sectionId: assignSectionId,
+        subjectId: assignSubjectId || undefined,
+        isClassTeacher,
+      });
 
       showToast('success', 'Class/subject assigned to teacher.');
       setAssignModal(false);
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
+    } finally {
+      setSubmittingAssign(false);
     }
   };
 
@@ -284,8 +270,8 @@ export const StaffPage: React.FC = () => {
               Assign as Class Teacher for this section
             </label>
           </div>
-          <Button type="submit" variant="accent">
-            Save Assignment
+          <Button type="submit" variant="accent" disabled={submittingAssign}>
+            {submittingAssign ? 'Saving...' : 'Save Assignment'}
           </Button>
         </form>
       </Modal>

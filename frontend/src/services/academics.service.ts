@@ -116,6 +116,22 @@ export const academicsService = {
     const { data } = await apiClient.post<{ savedCount: number; marks: ExamMarkItem[] }>('/marks/bulk', payload);
     return data;
   },
+  saveStudentMarksMatrix: async (payload: {
+    studentId: string;
+    entries: Array<{
+      examTermId?: string;
+      termType: ExamTermType;
+      termName: string;
+      subjectId: string;
+      marksObtained: number;
+      maxMarks?: number;
+      passMarks?: number;
+      remarks?: string;
+    }>;
+  }) => {
+    const { data } = await apiClient.post<{ savedCount: number; marks: ExamMarkItem[] }>('/marks/student-bulk', payload);
+    return data;
+  },
 
   // Academic Updates
   listAcademicUpdates: async (studentId?: string) => {

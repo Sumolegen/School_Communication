@@ -10,12 +10,15 @@ import { useAuth } from '@/hooks';
 import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
-import { ExamTermItem, ReportCardResponse, StudentRecord } from '@/types';
+import { ClassSection, ExamTermItem, ReportCardResponse, StudentRecord } from '@/types';
 
 export const ReportCardsPage: React.FC = () => {
   const { user, activeStudent } = useAuth();
-  const isStaffOrAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'TEACHER' || user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isStaffOrAdmin = isAdmin || user?.role === 'TEACHER';
 
+  const [sections, setSections] = useState<ClassSection[]>([]);
+  const [selectedSectionId, setSelectedSectionId] = useState('');
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState(activeStudent?.id ?? '');
   const [terms, setTerms] = useState<ExamTermItem[]>([]);
@@ -30,7 +33,15 @@ export const ReportCardsPage: React.FC = () => {
 
   useEffect(() => {
     academicsService.listExamTerms().then(setTerms).catch(() => {});
-    if (isStaffOrAdmin) {
+    if (isAdmin) {
+      studentsService
+        .listSections()
+        .then((secList) => {
+          setSections(secList);
+          setSelectedSectionId((prev) => prev || secList[0]?.id || '');
+        })
+        .catch(() => {});
+    } else if (isStaffOrAdmin) {
       studentsService
         .listStudents({ limit: 100 })
         .then((res) => {
@@ -39,10 +50,42 @@ export const ReportCardsPage: React.FC = () => {
         })
         .catch(() => {});
     }
-  }, [isStaffOrAdmin]);
+  }, [isAdmin, isStaffOrAdmin]);
+
+  // Admin: filter students strictly to the selected Class & Section
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (!selectedSectionId) {
+      setStudents([]);
+      setSelectedStudentId('');
+      return;
+    }
+
+    let cancelled = false;
+    studentsService
+      .listStudents({ sectionId: selectedSectionId, limit: 100 })
+      .then((res) => {
+        if (cancelled) return;
+        setStudents(res.items);
+        setSelectedStudentId((prev) =>
+          res.items.some((s) => s.id === prev) ? prev : (res.items[0]?.id ?? ''),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStudents([]);
+          setSelectedStudentId('');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, selectedSectionId]);
 
   const loadReport = useCallback(async () => {
     if (!selectedStudentId) {
+      setReport(null);
       setLoading(false);
       return;
     }
@@ -76,21 +119,44 @@ export const ReportCardsPage: React.FC = () => {
       />
 
       <div className="card no-print" style={{ marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-        {isStaffOrAdmin && (
+        {isAdmin && (
           <select
+            aria-label="Class and Section"
             className="select"
-            style={{ width: 'auto', minWidth: 240 }}
-            value={selectedStudentId}
-            onChange={(e) => setSelectedStudentId(e.target.value)}
+            style={{ width: 'auto', minWidth: 200 }}
+            value={selectedSectionId}
+            onChange={(e) => setSelectedSectionId(e.target.value)}
           >
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.fullName} ({s.admissionNo})
+            {sections.length === 0 && <option value="">No sections found</option>}
+            {sections.map((sec) => (
+              <option key={sec.id} value={sec.id}>
+                {sec.schoolClass?.name} - {sec.name}
               </option>
             ))}
           </select>
         )}
+        {isStaffOrAdmin && (
+          <select
+            aria-label="Student"
+            className="select"
+            style={{ width: 'auto', minWidth: 240 }}
+            value={selectedStudentId}
+            onChange={(e) => setSelectedStudentId(e.target.value)}
+            disabled={students.length === 0}
+          >
+            {students.length === 0 ? (
+              <option value="">No students in this section</option>
+            ) : (
+              students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.fullName} ({s.admissionNo})
+                </option>
+              ))
+            )}
+          </select>
+        )}
         <select
+          aria-label="Exam Term"
           className="select"
           style={{ width: 'auto', minWidth: 200 }}
           value={selectedTermId}

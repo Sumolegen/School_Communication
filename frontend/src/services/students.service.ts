@@ -18,6 +18,10 @@ export const studentsService = {
     const { data } = await apiClient.post<ClassSection>('/students/classes/sections', payload);
     return data;
   },
+  updateSection: async (id: string, payload: { name?: string; className?: string; classTeacherId?: string | null }) => {
+    const { data } = await apiClient.patch<ClassSection>(`/students/classes/sections/${id}`, payload);
+    return data;
+  },
   listStudents: async (params?: { sectionId?: string; search?: string; page?: number; limit?: number }) => {
     const { data } = await apiClient.get<PaginatedResponse<StudentRecord>>('/students/profiles', { params });
     return data;

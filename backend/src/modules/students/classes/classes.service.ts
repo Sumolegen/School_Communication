@@ -3,7 +3,7 @@ import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { getStudentOrParentSectionIds, resolveEffectiveSchoolId } from '@shared/utils';
-import { CreateClassDto, CreateSectionDto, UpdateSectionDto } from './classes.dto';
+import { CreateClassDto, CreateSectionDto, UpdateClassDto, UpdateSectionDto } from './classes.dto';
 
 @Injectable()
 export class ClassesService {
@@ -119,10 +119,51 @@ export class ClassesService {
     });
   }
 
+  async updateClass(id: string, dto: UpdateClassDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.schoolClass.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Class not found.');
+
+    const trimmedName = dto.name !== undefined ? dto.name.trim() : undefined;
+    if (trimmedName !== undefined && !trimmedName) {
+      throw new BadRequestException('Class name cannot be empty.');
+    }
+
+    if (trimmedName && trimmedName !== existing.name) {
+      const duplicate = await this.prisma.schoolClass.findFirst({
+        where: { schoolId, name: trimmedName, id: { not: id } },
+      });
+      if (duplicate) {
+        throw new BadRequestException(`Class "${trimmedName}" already exists.`);
+      }
+    }
+
+    return this.prisma.schoolClass.update({
+      where: { id },
+      data: {
+        ...(trimmedName !== undefined ? { name: trimmedName } : {}),
+        ...(dto.displayOrder !== undefined ? { displayOrder: dto.displayOrder } : {}),
+      },
+    });
+  }
+
   async updateSection(id: string, dto: UpdateSectionDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const section = await this.prisma.section.findFirst({ where: { id, schoolId } });
+    const section = await this.prisma.section.findFirst({
+      where: { id, schoolId },
+      include: { schoolClass: true },
+    });
     if (!section) throw new NotFoundException('Section not found.');
+
+    const trimmedSectionName = dto.name !== undefined ? dto.name.trim() : undefined;
+    if (trimmedSectionName !== undefined && !trimmedSectionName) {
+      throw new BadRequestException('Section name cannot be empty.');
+    }
+
+    const trimmedClassName = dto.className !== undefined ? dto.className.trim() : undefined;
+    if (trimmedClassName !== undefined && !trimmedClassName) {
+      throw new BadRequestException('Class name cannot be empty.');
+    }
 
     if (dto.classTeacherId) {
       const teacher = await this.prisma.staffProfile.findFirst({
@@ -131,13 +172,79 @@ export class ClassesService {
       if (!teacher) throw new BadRequestException('Class teacher does not belong to this school.');
     }
 
-    return this.prisma.section.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.classTeacherId !== undefined ? { classTeacherId: dto.classTeacherId } : {}),
-      },
-      include: { schoolClass: true, academicYear: true },
+    const nextSectionName = trimmedSectionName ?? section.name;
+    const isClassNameChanging = trimmedClassName !== undefined && trimmedClassName !== section.schoolClass.name;
+
+    const existingTargetClass = isClassNameChanging
+      ? await this.prisma.schoolClass.findFirst({
+          where: { schoolId, name: trimmedClassName },
+        })
+      : null;
+
+    const targetClassIdForDuplicateCheck = existingTargetClass ? existingTargetClass.id : isClassNameChanging ? null : section.classId;
+
+    if (targetClassIdForDuplicateCheck) {
+      const duplicateSection = await this.prisma.section.findFirst({
+        where: {
+          schoolId,
+          classId: targetClassIdForDuplicateCheck,
+          academicYearId: section.academicYearId,
+          name: nextSectionName,
+          id: { not: id },
+        },
+      });
+      if (duplicateSection) {
+        throw new BadRequestException(
+          `Section "${nextSectionName}" already exists in ${trimmedClassName ?? section.schoolClass.name}.`,
+        );
+      }
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      let nextClassId = section.classId;
+
+      if (isClassNameChanging && trimmedClassName) {
+        if (existingTargetClass) {
+          // Move this section into the existing target class (when section name is distinct)
+          nextClassId = existingTargetClass.id;
+        } else {
+          const siblingCount = await tx.section.count({
+            where: { schoolId, classId: section.classId, id: { not: id } },
+          });
+          if (siblingCount === 0) {
+            await tx.schoolClass.update({
+              where: { id: section.classId },
+              data: { name: trimmedClassName },
+            });
+          } else {
+            const createdClass = await tx.schoolClass.create({
+              data: { schoolId, name: trimmedClassName, displayOrder: section.schoolClass.displayOrder },
+            });
+            nextClassId = createdClass.id;
+          }
+        }
+      }
+
+      const updated = await tx.section.update({
+        where: { id },
+        data: {
+          ...(nextClassId !== section.classId ? { classId: nextClassId } : {}),
+          ...(trimmedSectionName !== undefined ? { name: trimmedSectionName } : {}),
+          ...(dto.classTeacherId !== undefined ? { classTeacherId: dto.classTeacherId } : {}),
+        },
+        include: { schoolClass: true, academicYear: true },
+      });
+
+      if (nextClassId !== section.classId) {
+        const remainingInOldClass = await tx.section.count({
+          where: { schoolId, classId: section.classId },
+        });
+        if (remainingInOldClass === 0) {
+          await tx.schoolClass.delete({ where: { id: section.classId } });
+        }
+      }
+
+      return updated;
     });
   }
 }
