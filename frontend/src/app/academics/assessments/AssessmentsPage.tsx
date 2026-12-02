@@ -32,7 +32,6 @@ export const AssessmentsPage: React.FC = () => {
   const [examTermId, setExamTermId] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [subjectId, setSubjectId] = useState('');
-  const [title, setTitle] = useState('');
   const [maxMarks, setMaxMarks] = useState(100);
   const [passMarks, setPassMarks] = useState(35);
   const [examDate, setExamDate] = useState(todayIsoDate());
@@ -70,7 +69,6 @@ export const AssessmentsPage: React.FC = () => {
     setExamTermId(terms[0]?.id ?? '');
     setSectionId(sections[0]?.id ?? '');
     setSubjectId(subjects[0]?.id ?? '');
-    setTitle('');
     setMaxMarks(100);
     setPassMarks(35);
     setExamDate(todayIsoDate());
@@ -82,7 +80,6 @@ export const AssessmentsPage: React.FC = () => {
     setExamTermId(assessment.examTermId);
     setSectionId(assessment.sectionId);
     setSubjectId(assessment.subjectId);
-    setTitle(assessment.title);
     setMaxMarks(assessment.maxMarks);
     setPassMarks(assessment.passMarks);
     setExamDate(assessment.examDate.slice(0, 10));
@@ -91,13 +88,17 @@ export const AssessmentsPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const termName = terms.find((t) => t.id === examTermId)?.name ?? 'Exam';
+    const subjectName = subjects.find((s) => s.id === subjectId)?.name ?? 'Subject';
+    const generatedTitle = `${termName} - ${subjectName}`;
+
     try {
       if (editingAssessment) {
         await academicsService.updateAssessment(editingAssessment.id, {
           examTermId,
           sectionId,
           subjectId,
-          title,
+          title: generatedTitle,
           maxMarks,
           passMarks,
           examDate,
@@ -108,7 +109,7 @@ export const AssessmentsPage: React.FC = () => {
           examTermId,
           sectionId,
           subjectId,
-          title,
+          title: generatedTitle,
           maxMarks,
           passMarks,
           examDate,
@@ -117,7 +118,6 @@ export const AssessmentsPage: React.FC = () => {
       }
       setModalOpen(false);
       setEditingAssessment(null);
-      setTitle('');
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -125,7 +125,8 @@ export const AssessmentsPage: React.FC = () => {
   };
 
   const handleDelete = async (assessment: AssessmentItem) => {
-    if (!window.confirm(`Delete assessment "${assessment.title}"?`)) return;
+    const label = `${assessment.examTerm?.name ?? ''} - ${assessment.subject?.name ?? assessment.title}`.trim();
+    if (!window.confirm(`Delete assessment "${label}"?`)) return;
     try {
       await academicsService.deleteAssessment(assessment.id);
       showToast('success', 'Assessment deleted.');
@@ -158,10 +159,9 @@ export const AssessmentsPage: React.FC = () => {
           rows={assessments}
           rowKey={(a) => a.id}
           columns={[
-            { key: 'title', header: 'Assessment', render: (a) => <strong>{a.title}</strong> },
             { key: 'term', header: 'Exam Term', render: (a) => <Badge variant="primary">{a.examTerm?.name}</Badge> },
             { key: 'sec', header: 'Class', render: (a) => `${a.section?.schoolClass?.name ?? ''} ${a.section?.name ?? ''}` },
-            { key: 'sub', header: 'Subject', render: (a) => a.subject?.name },
+            { key: 'sub', header: 'Subject', render: (a) => <strong>{a.subject?.name}</strong> },
             { key: 'marks', header: 'Max / Pass', render: (a) => `${a.maxMarks} / ${a.passMarks}` },
             { key: 'date', header: 'Exam Date', render: (a) => formatDate(a.examDate) },
             ...(canManage
@@ -236,9 +236,6 @@ export const AssessmentsPage: React.FC = () => {
               </select>
             </FormField>
           </div>
-          <FormField label="Assessment Title" required>
-            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Quarterly - Science" required />
-          </FormField>
           <div className="grid-3">
             <FormField label="Max Marks" required>
               <input className="input" type="number" min={1} value={maxMarks} onChange={(e) => setMaxMarks(Number(e.target.value))} required />

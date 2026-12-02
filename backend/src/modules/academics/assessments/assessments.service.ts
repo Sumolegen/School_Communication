@@ -64,13 +64,15 @@ export class AssessmentsService {
 
     await assertSectionAccess(this.prisma, user, section.id, subject.id);
 
+    const resolvedTitle = dto.title?.trim() || `${term.name} - ${subject.name}`;
+
     return this.prisma.assessment.create({
       data: {
         schoolId,
         examTermId: term.id,
         sectionId: section.id,
         subjectId: subject.id,
-        title: dto.title.trim(),
+        title: resolvedTitle,
         maxMarks: dto.maxMarks,
         passMarks: dto.passMarks,
         examDate: toDateOnly(dto.examDate),

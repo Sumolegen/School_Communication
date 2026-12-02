@@ -7,18 +7,15 @@ import { FormField } from '@/components/forms/FormField';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
-import { useAuth, useNotifications, usePermissions } from '@/hooks';
+import { useNotifications, usePermissions } from '@/hooks';
 import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { GradeScaleItem } from '@/types';
 
 export const GradesPage: React.FC = () => {
-  const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
-  // Admins can view grade scales only; cannot modify grade rules
-  const canManage = !isAdmin && hasPermission('EXAM_MANAGE');
+  const canManage = hasPermission('EXAM_MANAGE');
 
   const [scales, setScales] = useState<GradeScaleItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -104,11 +101,7 @@ export const GradesPage: React.FC = () => {
     <div>
       <PageHeader
         title="Grade Scales"
-        subtitle={
-          isAdmin
-            ? 'View school-wide percentage-to-grade rules (read-only)'
-            : 'Configure school-wide percentage-to-grade rules'
-        }
+        subtitle="Configure school-wide percentage-to-grade rules"
         actions={
           canManage && (
             <Button variant="accent" onClick={openCreateModal}>

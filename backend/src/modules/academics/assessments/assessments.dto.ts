@@ -11,8 +11,9 @@ export class CreateAssessmentDto {
   @IsUUID()
   subjectId!: string;
 
+  @IsOptional()
   @IsString()
-  title!: string;
+  title?: string;
 
   @IsNumber()
   @Min(1)

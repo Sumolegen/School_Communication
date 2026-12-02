@@ -9,12 +9,15 @@ import { useAuth } from '@/hooks';
 import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
-import { StudentRecord } from '@/types';
+import { ClassSection, StudentRecord } from '@/types';
 
 export const PerformancePage: React.FC = () => {
   const { user, activeStudent } = useAuth();
-  const isStaffOrAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'TEACHER' || user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isStaffOrAdmin = isAdmin || user?.role === 'TEACHER';
 
+  const [sections, setSections] = useState<ClassSection[]>([]);
+  const [selectedSectionId, setSelectedSectionId] = useState('');
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState(activeStudent?.id ?? '');
   const [data, setData] = useState<{
@@ -44,7 +47,15 @@ export const PerformancePage: React.FC = () => {
   }, [activeStudent?.id]);
 
   useEffect(() => {
-    if (isStaffOrAdmin) {
+    if (isAdmin) {
+      studentsService
+        .listSections()
+        .then((secList) => {
+          setSections(secList);
+          setSelectedSectionId((prev) => prev || secList[0]?.id || '');
+        })
+        .catch(() => {});
+    } else if (isStaffOrAdmin) {
       studentsService
         .listStudents({ limit: 100 })
         .then((res) => {
@@ -53,10 +64,42 @@ export const PerformancePage: React.FC = () => {
         })
         .catch(() => {});
     }
-  }, [isStaffOrAdmin]);
+  }, [isAdmin, isStaffOrAdmin]);
+
+  // Admin: filter students strictly to the selected Class & Section
+  useEffect(() => {
+    if (!isAdmin) return;
+    if (!selectedSectionId) {
+      setStudents([]);
+      setSelectedStudentId('');
+      return;
+    }
+
+    let cancelled = false;
+    studentsService
+      .listStudents({ sectionId: selectedSectionId, limit: 100 })
+      .then((res) => {
+        if (cancelled) return;
+        setStudents(res.items);
+        setSelectedStudentId((prev) =>
+          res.items.some((s) => s.id === prev) ? prev : (res.items[0]?.id ?? ''),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setStudents([]);
+          setSelectedStudentId('');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, selectedSectionId]);
 
   const loadComparison = useCallback(async () => {
     if (!selectedStudentId) {
+      setData(null);
       setLoading(false);
       return;
     }
@@ -82,19 +125,41 @@ export const PerformancePage: React.FC = () => {
         subtitle="Tabular comparison across Unit Test, Quarterly, Half-Yearly, and Annual examinations"
       />
 
-      {isStaffOrAdmin && students.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
+      {isStaffOrAdmin && (
+        <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          {isAdmin && (
+            <select
+              aria-label="Class and Section"
+              className="select"
+              style={{ width: 'auto', minWidth: 200 }}
+              value={selectedSectionId}
+              onChange={(e) => setSelectedSectionId(e.target.value)}
+            >
+              {sections.length === 0 && <option value="">No sections found</option>}
+              {sections.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  {sec.schoolClass?.name} - {sec.name}
+                </option>
+              ))}
+            </select>
+          )}
           <select
+            aria-label="Student"
             className="select"
             style={{ width: 'auto', minWidth: 240 }}
             value={selectedStudentId}
             onChange={(e) => setSelectedStudentId(e.target.value)}
+            disabled={students.length === 0}
           >
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.fullName} ({s.admissionNo})
-              </option>
-            ))}
+            {students.length === 0 ? (
+              <option value="">No students in this section</option>
+            ) : (
+              students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.fullName} ({s.admissionNo})
+                </option>
+              ))
+            )}
           </select>
         </div>
       )}

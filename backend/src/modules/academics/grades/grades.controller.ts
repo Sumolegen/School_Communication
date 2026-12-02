@@ -17,21 +17,21 @@ export class GradesController {
     return this.gradesService.findAll(user);
   }
 
-  @Roles(RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('EXAM_MANAGE')
   @Post()
   upsertOne(@Body() dto: GradeScaleDto, @CurrentUser() user: AuthUser) {
     return this.gradesService.upsertOne(dto, user);
   }
 
-  @Roles(RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('EXAM_MANAGE')
   @Put('bulk')
   replaceBulk(@Body() dto: BulkGradeScaleDto, @CurrentUser() user: AuthUser) {
     return this.gradesService.replaceBulk(dto, user);
   }
 
-  @Roles(RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('EXAM_MANAGE')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
