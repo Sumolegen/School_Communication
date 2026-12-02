@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -38,6 +38,10 @@ export const CircularsPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [circularDate, setCircularDate] = useState(todayIsoDate());
   const [file, setFile] = useState<FileMeta | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
 
   const loadCirculars = useCallback(async () => {
     setLoading(true);
@@ -61,6 +65,7 @@ export const CircularsPage: React.FC = () => {
   }, [loadCirculars]);
 
   const openCreateModal = () => {
+    if (submittingRef.current) return;
     setEditingCircular(null);
     setTitle('');
     setDescription('');
@@ -70,6 +75,7 @@ export const CircularsPage: React.FC = () => {
   };
 
   const openEditModal = (c: CircularItem) => {
+    if (submittingRef.current || c.id.startsWith('temp-')) return;
     setEditingCircular(c);
     setTitle(c.title);
     setDescription(c.description ?? '');
@@ -80,47 +86,128 @@ export const CircularsPage: React.FC = () => {
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     if (!file) {
       showToast('error', 'Please upload a PDF or image circular.');
       return;
     }
-    try {
-      if (editingCircular) {
-        await communicationService.updateCircular(editingCircular.id, {
-          title,
-          description: description || '',
-          circularDate,
-          fileId: file.id,
+
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      showToast('error', 'Please enter a circular title.');
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+
+    const prevItems = items;
+    const targetEditing = editingCircular;
+    const draftDescription = description.trim();
+    const draftDate = circularDate;
+    const draftFile = file;
+
+    setModalOpen(false);
+    setEditingCircular(null);
+    setTitle('');
+    setDescription('');
+    setFile(null);
+
+    if (targetEditing) {
+      const optimisticUpdated: CircularItem = {
+        ...targetEditing,
+        title: trimmedTitle,
+        description: draftDescription || null,
+        circularDate: draftDate,
+        file: draftFile,
+      };
+      setItems((prev) => prev.map((c) => (c.id === targetEditing.id ? optimisticUpdated : c)));
+
+      try {
+        const updated = await communicationService.updateCircular(targetEditing.id, {
+          title: trimmedTitle,
+          description: draftDescription || '',
+          circularDate: draftDate,
+          fileId: draftFile.id,
         });
+        setItems((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
         showToast('success', 'Circular updated.');
-      } else {
-        await communicationService.createCircular({
-          title,
-          description: description || undefined,
-          circularDate,
-          fileId: file.id,
-        });
-        showToast('success', 'Circular published.');
+      } catch (err) {
+        setItems(prevItems);
+        setEditingCircular(targetEditing);
+        setTitle(trimmedTitle);
+        setDescription(draftDescription);
+        setCircularDate(draftDate);
+        setFile(draftFile);
+        setModalOpen(true);
+        showToast('error', getApiErrorMessage(err));
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
       }
-      setModalOpen(false);
-      setEditingCircular(null);
-      setTitle('');
-      setDescription('');
-      setFile(null);
-      await loadCirculars();
+      return;
+    }
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticCreated: CircularItem = {
+      id: tempId,
+      title: trimmedTitle,
+      description: draftDescription || null,
+      circularDate: draftDate,
+      targetScope: 'ENTIRE_SCHOOL',
+      sectionId: null,
+      file: draftFile,
+      publishedBy: user ? { id: user.id, fullName: user.fullName } : undefined,
+    };
+
+    setItems((prev) =>
+      [optimisticCreated, ...prev].sort((a, b) =>
+        b.circularDate.slice(0, 10).localeCompare(a.circularDate.slice(0, 10)),
+      ),
+    );
+
+    try {
+      const created = await communicationService.createCircular({
+        title: trimmedTitle,
+        description: draftDescription || undefined,
+        circularDate: draftDate,
+        fileId: draftFile.id,
+      });
+      setItems((prev) =>
+        prev.map((c) => (c.id === tempId ? created : c)),
+      );
+      showToast('success', 'Circular published.');
     } catch (err) {
+      setItems(prevItems);
+      setEditingCircular(null);
+      setTitle(trimmedTitle);
+      setDescription(draftDescription);
+      setCircularDate(draftDate);
+      setFile(draftFile);
+      setModalOpen(true);
       showToast('error', getApiErrorMessage(err));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async (c: CircularItem) => {
+    if (c.id.startsWith('temp-') || deletingIdsRef.current.has(c.id)) return;
     if (!window.confirm(`Delete circular "${c.title}"?`)) return;
+    deletingIdsRef.current.add(c.id);
+    setDeletingId(c.id);
+    const prevItems = items;
+    setItems((prev) => prev.filter((item) => item.id !== c.id));
     try {
       await communicationService.deleteCircular(c.id);
       showToast('success', 'Circular deleted.');
-      await loadCirculars();
     } catch (err) {
+      setItems(prevItems);
       showToast('error', getApiErrorMessage(err));
+    } finally {
+      deletingIdsRef.current.delete(c.id);
+      setDeletingId((curr) => (curr === c.id ? null : curr));
     }
   };
 
@@ -191,6 +278,7 @@ export const CircularsPage: React.FC = () => {
                       variant="outline"
                       title="Edit Circular"
                       aria-label={`Edit ${c.title}`}
+                      disabled={c.id.startsWith('temp-') || deletingId === c.id}
                       onClick={() => openEditModal(c)}
                     >
                       <Pencil size={14} />
@@ -200,6 +288,7 @@ export const CircularsPage: React.FC = () => {
                       variant="outline"
                       title="Delete Circular"
                       aria-label={`Delete ${c.title}`}
+                      disabled={c.id.startsWith('temp-') || deletingId === c.id}
                       onClick={() => handleDelete(c)}
                     >
                       <Trash2 size={14} color="#dc2626" />
@@ -234,8 +323,14 @@ export const CircularsPage: React.FC = () => {
             <FileUploader category="CIRCULAR" onUploaded={setFile} />
             {file && <div style={{ fontSize: '0.82rem', marginTop: 6 }}>Attached: {file.originalName}</div>}
           </FormField>
-          <Button type="submit" variant="accent">
-            {editingCircular ? 'Save Changes' : 'Publish Circular'}
+          <Button type="submit" variant="accent" disabled={submitting}>
+            {submitting
+              ? editingCircular
+                ? 'Saving...'
+                : 'Publishing...'
+              : editingCircular
+                ? 'Save Changes'
+                : 'Publish Circular'}
           </Button>
         </form>
       </Modal>
