@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Image, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
@@ -40,6 +40,32 @@ export const PhotosPage: React.FC = () => {
   const [eventDate, setEventDate] = useState(todayIsoDate());
   const [sectionId, setSectionId] = useState('');
   const [uploadedPhotos, setUploadedPhotos] = useState<FileMeta[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const deletingIdsRef = useRef<Set<string>>(new Set());
+  const resolvedUrlsRef = useRef<Record<string, string>>({});
+
+  const resolvePhotoUrls = useCallback(async (fileIds: string[]) => {
+    const missing = Array.from(new Set(fileIds)).filter((id) => !resolvedUrlsRef.current[id]);
+    if (missing.length === 0) return;
+
+    const entries = await Promise.all(
+      missing.map(async (id) => {
+        try {
+          return [id, await filesService.getDownloadBlobUrl(id)] as const;
+        } catch {
+          return [id, ''] as const;
+        }
+      }),
+    );
+
+    const nextEntries = Object.fromEntries(entries.filter(([, url]) => Boolean(url)));
+    if (Object.keys(nextEntries).length > 0) {
+      resolvedUrlsRef.current = { ...resolvedUrlsRef.current, ...nextEntries };
+      setResolvedUrls((prev) => ({ ...prev, ...nextEntries }));
+    }
+  }, []);
 
   const loadAlbums = useCallback(async () => {
     setLoading(true);
@@ -53,28 +79,28 @@ export const PhotosPage: React.FC = () => {
       setSections(secRes);
 
       const fileIds = data.flatMap((a) => a.photos.map((p) => p.file.id));
-      const entries = await Promise.all(
-        fileIds.map(async (id) => {
-          try {
-            return [id, await filesService.getDownloadBlobUrl(id)] as const;
-          } catch {
-            return [id, ''] as const;
-          }
-        }),
-      );
-      setResolvedUrls(Object.fromEntries(entries));
+      void resolvePhotoUrls(fileIds);
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [resolvePhotoUrls]);
 
   useEffect(() => {
     void loadAlbums();
   }, [loadAlbums]);
 
+  useEffect(() => {
+    return () => {
+      Object.values(resolvedUrlsRef.current).forEach((url) => {
+        if (url) URL.revokeObjectURL(url);
+      });
+    };
+  }, []);
+
   const openCreateModal = () => {
+    if (submittingRef.current) return;
     setEditingAlbum(null);
     setTitle('');
     setDescription('');
@@ -85,6 +111,7 @@ export const PhotosPage: React.FC = () => {
   };
 
   const openEditModal = (album: PhotoAlbumItem) => {
+    if (submittingRef.current || album.id.startsWith('temp-')) return;
     setEditingAlbum(album);
     setTitle(album.title);
     setDescription(album.description ?? '');
@@ -96,45 +123,144 @@ export const PhotosPage: React.FC = () => {
 
   const handleSaveAlbum = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      if (editingAlbum) {
-        await communicationService.updatePhotoAlbum(editingAlbum.id, {
-          title,
-          description: description || '',
-          eventDate,
-          sectionId: sectionId || null,
-          photos: uploadedPhotos.map((f) => ({ fileId: f.id })),
+    if (submittingRef.current) return;
+
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      showToast('error', 'Please enter an album title.');
+      return;
+    }
+
+    submittingRef.current = true;
+    setSubmitting(true);
+
+    const prevAlbums = albums;
+    const targetEditing = editingAlbum;
+    const draftDescription = description.trim();
+    const draftEventDate = eventDate;
+    const draftSectionId = sectionId;
+    const draftPhotos = uploadedPhotos;
+    const matchedSection = draftSectionId ? sections.find((s) => s.id === draftSectionId) ?? null : null;
+
+    setModalOpen(false);
+    setEditingAlbum(null);
+    setTitle('');
+    setDescription('');
+    setUploadedPhotos([]);
+
+    void resolvePhotoUrls(draftPhotos.map((f) => f.id));
+
+    if (targetEditing) {
+      const optimisticUpdated: PhotoAlbumItem = {
+        ...targetEditing,
+        title: trimmedTitle,
+        description: draftDescription || null,
+        eventDate: draftEventDate,
+        sectionId: draftSectionId || null,
+        section: matchedSection ? { id: matchedSection.id, name: matchedSection.name, schoolClass: matchedSection.schoolClass } : null,
+        photos: draftPhotos.map((f, idx) => ({ id: `${targetEditing.id}-p-${idx}`, caption: null, file: f })),
+      };
+      setAlbums((prev) =>
+        prev
+          .map((a) => (a.id === targetEditing.id ? optimisticUpdated : a))
+          .sort((a, b) => b.eventDate.slice(0, 10).localeCompare(a.eventDate.slice(0, 10))),
+      );
+
+      try {
+        const updated = await communicationService.updatePhotoAlbum(targetEditing.id, {
+          title: trimmedTitle,
+          description: draftDescription || '',
+          eventDate: draftEventDate,
+          sectionId: draftSectionId || null,
+          photos: draftPhotos.map((f) => ({ fileId: f.id })),
         });
+        setAlbums((prev) =>
+          prev
+            .map((a) => (a.id === updated.id ? updated : a))
+            .sort((a, b) => b.eventDate.slice(0, 10).localeCompare(a.eventDate.slice(0, 10))),
+        );
         showToast('success', 'Photo album updated.');
-      } else {
-        await communicationService.createPhotoAlbum({
-          title,
-          description: description || undefined,
-          eventDate,
-          sectionId: sectionId || undefined,
-          photos: uploadedPhotos.map((f) => ({ fileId: f.id })),
-        });
-        showToast('success', 'Photo album published.');
+      } catch (err) {
+        setAlbums(prevAlbums);
+        setEditingAlbum(targetEditing);
+        setTitle(trimmedTitle);
+        setDescription(draftDescription);
+        setEventDate(draftEventDate);
+        setSectionId(draftSectionId);
+        setUploadedPhotos(draftPhotos);
+        setModalOpen(true);
+        showToast('error', getApiErrorMessage(err));
+      } finally {
+        submittingRef.current = false;
+        setSubmitting(false);
       }
-      setModalOpen(false);
-      setEditingAlbum(null);
-      setTitle('');
-      setDescription('');
-      setUploadedPhotos([]);
-      await loadAlbums();
+      return;
+    }
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticCreated: PhotoAlbumItem = {
+      id: tempId,
+      title: trimmedTitle,
+      description: draftDescription || null,
+      eventDate: draftEventDate,
+      sectionId: draftSectionId || null,
+      section: matchedSection ? { id: matchedSection.id, name: matchedSection.name, schoolClass: matchedSection.schoolClass } : null,
+      createdBy: user ? { id: user.id, fullName: user.fullName } : undefined,
+      photos: draftPhotos.map((f, idx) => ({ id: `${tempId}-p-${idx}`, caption: null, file: f })),
+    };
+
+    setAlbums((prev) =>
+      [optimisticCreated, ...prev].sort((a, b) =>
+        b.eventDate.slice(0, 10).localeCompare(a.eventDate.slice(0, 10)),
+      ),
+    );
+
+    try {
+      const created = await communicationService.createPhotoAlbum({
+        title: trimmedTitle,
+        description: draftDescription || undefined,
+        eventDate: draftEventDate,
+        sectionId: draftSectionId || undefined,
+        photos: draftPhotos.map((f) => ({ fileId: f.id })),
+      });
+      setAlbums((prev) =>
+        prev
+          .map((a) => (a.id === tempId ? created : a))
+          .sort((a, b) => b.eventDate.slice(0, 10).localeCompare(a.eventDate.slice(0, 10))),
+      );
+      showToast('success', 'Photo album published.');
     } catch (err) {
+      setAlbums(prevAlbums);
+      setEditingAlbum(null);
+      setTitle(trimmedTitle);
+      setDescription(draftDescription);
+      setEventDate(draftEventDate);
+      setSectionId(draftSectionId);
+      setUploadedPhotos(draftPhotos);
+      setModalOpen(true);
       showToast('error', getApiErrorMessage(err));
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 
   const handleDeleteAlbum = async (album: PhotoAlbumItem) => {
+    if (album.id.startsWith('temp-') || deletingIdsRef.current.has(album.id)) return;
     if (!window.confirm(`Delete photo album "${album.title}"?`)) return;
+    deletingIdsRef.current.add(album.id);
+    setDeletingId(album.id);
+    const prevAlbums = albums;
+    setAlbums((prev) => prev.filter((a) => a.id !== album.id));
     try {
       await communicationService.deletePhotoAlbum(album.id);
       showToast('success', 'Photo album deleted.');
-      await loadAlbums();
     } catch (err) {
+      setAlbums(prevAlbums);
       showToast('error', getApiErrorMessage(err));
+    } finally {
+      deletingIdsRef.current.delete(album.id);
+      setDeletingId((curr) => (curr === album.id ? null : curr));
     }
   };
 
@@ -178,6 +304,7 @@ export const PhotosPage: React.FC = () => {
                       variant="outline"
                       title="Edit Album"
                       aria-label={`Edit ${album.title}`}
+                      disabled={album.id.startsWith('temp-') || deletingId === album.id}
                       onClick={() => openEditModal(album)}
                     >
                       <Pencil size={14} />
@@ -187,6 +314,7 @@ export const PhotosPage: React.FC = () => {
                       variant="outline"
                       title="Delete Album"
                       aria-label={`Delete ${album.title}`}
+                      disabled={album.id.startsWith('temp-') || deletingId === album.id}
                       onClick={() => handleDeleteAlbum(album)}
                     >
                       <Trash2 size={14} color="#dc2626" />
@@ -270,14 +398,23 @@ export const PhotosPage: React.FC = () => {
               category="PHOTO"
               accept="image/jpeg,image/png,image/webp"
               label="Add Photo"
-              onUploaded={(file) => setUploadedPhotos((prev) => [...prev, file])}
+              onUploaded={(file) => {
+                setUploadedPhotos((prev) => [...prev, file]);
+                void resolvePhotoUrls([file.id]);
+              }}
             />
             {uploadedPhotos.length > 0 && (
               <div style={{ fontSize: '0.82rem', marginTop: 6 }}>{uploadedPhotos.length} photo(s) uploaded.</div>
             )}
           </FormField>
-          <Button type="submit" variant="accent">
-            Publish Album
+          <Button type="submit" variant="accent" disabled={submitting}>
+            {submitting
+              ? editingAlbum
+                ? 'Saving...'
+                : 'Publishing...'
+              : editingAlbum
+                ? 'Save Changes'
+                : 'Publish Album'}
           </Button>
         </form>
       </Modal>

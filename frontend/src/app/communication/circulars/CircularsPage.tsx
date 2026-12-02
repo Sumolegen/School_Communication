@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Eye, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -40,8 +40,14 @@ export const CircularsPage: React.FC = () => {
   const [file, setFile] = useState<FileMeta | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [previewCircular, setPreviewCircular] = useState<CircularItem | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const deletingIdsRef = useRef<Set<string>>(new Set());
+  const previewUrlRef = useRef<string | null>(null);
+  const openRequestIdRef = useRef(0);
 
   const loadCirculars = useCallback(async () => {
     setLoading(true);
@@ -63,6 +69,61 @@ export const CircularsPage: React.FC = () => {
   useEffect(() => {
     void loadCirculars();
   }, [loadCirculars]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+      }
+    };
+  }, []);
+
+  const isImageCircular = (fileMeta?: FileMeta | null) =>
+    Boolean(
+      fileMeta &&
+        (fileMeta.mimeType?.toLowerCase().startsWith('image/') ||
+          /\.(png|jpe?g|gif|webp)$/i.test(fileMeta.originalName)),
+    );
+
+  const handleOpenCircular = async (c: CircularItem) => {
+    const reqId = ++openRequestIdRef.current;
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreviewCircular(c);
+    setPreviewUrl(null);
+    setPreviewError(null);
+    setPreviewLoading(true);
+    try {
+      const url = await filesService.getDownloadBlobUrl(c.file.id);
+      if (openRequestIdRef.current !== reqId) {
+        URL.revokeObjectURL(url);
+        return;
+      }
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    } catch (err) {
+      if (openRequestIdRef.current !== reqId) return;
+      setPreviewError(getApiErrorMessage(err));
+    } finally {
+      if (openRequestIdRef.current === reqId) {
+        setPreviewLoading(false);
+      }
+    }
+  };
+
+  const closePreviewModal = () => {
+    openRequestIdRef.current += 1;
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreviewCircular(null);
+    setPreviewUrl(null);
+    setPreviewError(null);
+    setPreviewLoading(false);
+  };
 
   const openCreateModal = () => {
     if (submittingRef.current) return;
@@ -215,7 +276,7 @@ export const CircularsPage: React.FC = () => {
     <div>
       <PageHeader
         title="Official Circulars"
-        subtitle="Downloadable PDF and image circulars with search and date filters"
+        subtitle="Official PDF and image circulars with search and date filters"
         actions={
           canPublish && (
             <Button variant="accent" onClick={openCreateModal}>
@@ -264,12 +325,9 @@ export const CircularsPage: React.FC = () => {
                 <Button
                   variant="primary"
                   size="sm"
-                  onClick={async () => {
-                    const url = await filesService.getDownloadBlobUrl(c.file.id);
-                    window.open(url, '_blank', 'noopener,noreferrer');
-                  }}
+                  onClick={() => void handleOpenCircular(c)}
                 >
-                  <Download size={14} /> Open
+                  <Eye size={14} /> Open
                 </Button>
                 {canModifyCircular(c) && (
                   <>
@@ -333,6 +391,62 @@ export const CircularsPage: React.FC = () => {
                 : 'Publish Circular'}
           </Button>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(previewCircular)}
+        title={previewCircular?.title ?? 'Official Circular'}
+        onClose={closePreviewModal}
+        maxWidth={860}
+      >
+        {previewCircular && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+              {formatDate(previewCircular.circularDate)} • {previewCircular.file.originalName}
+            </div>
+            {previewCircular.description && (
+              <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
+                {previewCircular.description}
+              </p>
+            )}
+            {previewLoading ? (
+              <LoadingState message="Opening circular..." />
+            ) : previewError ? (
+              <ErrorState message={previewError} onRetry={() => void handleOpenCircular(previewCircular)} />
+            ) : previewUrl ? (
+              isImageCircular(previewCircular.file) ? (
+                <div
+                  style={{
+                    textAlign: 'center',
+                    background: '#0f172a',
+                    borderRadius: 10,
+                    padding: 12,
+                    maxHeight: '70vh',
+                    overflow: 'auto',
+                  }}
+                >
+                  <img
+                    src={previewUrl}
+                    alt={previewCircular.title}
+                    style={{ maxWidth: '100%', maxHeight: '64vh', objectFit: 'contain', borderRadius: 6 }}
+                  />
+                </div>
+              ) : (
+                <iframe
+                  src={previewUrl}
+                  title={previewCircular.title}
+                  style={{
+                    width: '100%',
+                    height: '70vh',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 8,
+                    background: '#fff',
+                  }}
+                />
+              )
+            ) : null}
+          </div>
+        )}
       </Modal>
     </div>
   );

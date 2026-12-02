@@ -7,6 +7,8 @@ import { AddPhotosToAlbumDto, CreatePhotoAlbumDto, UpdatePhotoAlbumDto } from '.
 
 @Injectable()
 export class PhotosService {
+  private readonly inFlightAlbumCreates = new Map<string, Promise<unknown>>();
+
   constructor(private readonly prisma: PrismaService) {}
 
   async listAlbums(user: AuthUser, sectionId?: string) {
@@ -38,41 +40,102 @@ export class PhotosService {
 
   async createAlbum(dto: CreatePhotoAlbumDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
-    if (dto.sectionId) {
-      await assertSectionAccess(this.prisma, user, dto.sectionId);
+    const trimmedTitle = dto.title.trim();
+    const trimmedDescription = dto.description?.trim() || null;
+    const eventDate = toDateOnly(dto.eventDate);
+    const sectionId = dto.sectionId ?? null;
+    const photoSignature = (dto.photos ?? []).map((p) => `${p.fileId}:${p.caption ?? ''}`).join(',');
+
+    const dedupeKey = [
+      schoolId,
+      user.userId,
+      trimmedTitle,
+      trimmedDescription ?? '',
+      dto.eventDate,
+      sectionId ?? '',
+      photoSignature,
+    ].join('|');
+
+    const pending = this.inFlightAlbumCreates.get(dedupeKey);
+    if (pending) {
+      return pending;
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const album = await tx.photoAlbum.create({
-        data: {
-          schoolId,
-          title: dto.title.trim(),
-          description: dto.description?.trim() || null,
-          eventDate: toDateOnly(dto.eventDate),
-          sectionId: dto.sectionId ?? null,
-          createdById: user.userId,
-        },
-      });
-
-      if (dto.photos?.length) {
-        await tx.photoItem.createMany({
-          data: dto.photos.map((p) => ({
-            schoolId,
-            albumId: album.id,
-            fileId: p.fileId,
-            caption: p.caption ?? null,
-          })),
-        });
+    const createPromise = (async () => {
+      if (sectionId) {
+        await assertSectionAccess(this.prisma, user, sectionId);
       }
 
-      return tx.photoAlbum.findUnique({
-        where: { id: album.id },
+      const recentDuplicate = await this.prisma.photoAlbum.findFirst({
+        where: {
+          schoolId,
+          createdById: user.userId,
+          title: trimmedTitle,
+          description: trimmedDescription,
+          eventDate,
+          sectionId,
+          createdAt: { gte: new Date(Date.now() - 10_000) },
+        },
         include: {
           section: { include: { schoolClass: true } },
-          photos: { include: { file: true } },
+          createdBy: { select: { id: true, fullName: true } },
+          photos: {
+            include: {
+              file: { select: { id: true, originalName: true, mimeType: true, publicUrl: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       });
-    });
+      if (recentDuplicate) {
+        return recentDuplicate;
+      }
+
+      return this.prisma.$transaction(async (tx) => {
+        const album = await tx.photoAlbum.create({
+          data: {
+            schoolId,
+            title: trimmedTitle,
+            description: trimmedDescription,
+            eventDate,
+            sectionId,
+            createdById: user.userId,
+          },
+        });
+
+        if (dto.photos?.length) {
+          await tx.photoItem.createMany({
+            data: dto.photos.map((p) => ({
+              schoolId,
+              albumId: album.id,
+              fileId: p.fileId,
+              caption: p.caption ?? null,
+            })),
+          });
+        }
+
+        return tx.photoAlbum.findUnique({
+          where: { id: album.id },
+          include: {
+            section: { include: { schoolClass: true } },
+            createdBy: { select: { id: true, fullName: true } },
+            photos: {
+              include: {
+                file: { select: { id: true, originalName: true, mimeType: true, publicUrl: true } },
+              },
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        });
+      });
+    })();
+
+    this.inFlightAlbumCreates.set(dedupeKey, createPromise);
+    try {
+      return await createPromise;
+    } finally {
+      this.inFlightAlbumCreates.delete(dedupeKey);
+    }
   }
 
   async addPhotos(albumId: string, dto: AddPhotosToAlbumDto, user: AuthUser) {
