@@ -45,25 +45,48 @@ export const PhotosPage: React.FC = () => {
   const submittingRef = useRef(false);
   const deletingIdsRef = useRef<Set<string>>(new Set());
   const resolvedUrlsRef = useRef<Record<string, string>>({});
+  const inFlightUrlIdsRef = useRef<Set<string>>(new Set());
+  const failedUrlIdsRef = useRef<Set<string>>(new Set());
+  const isMountedRef = useRef(true);
+  const mountGenerationRef = useRef(0);
 
-  const resolvePhotoUrls = useCallback(async (fileIds: string[]) => {
-    const missing = Array.from(new Set(fileIds)).filter((id) => !resolvedUrlsRef.current[id]);
+  const resolvePhotoUrls = useCallback(async (fileIds: string[], force = false) => {
+    const activeGen = mountGenerationRef.current;
+    const missing = Array.from(new Set(fileIds)).filter((id) => {
+      if (!id || inFlightUrlIdsRef.current.has(id)) return false;
+      return force || !resolvedUrlsRef.current[id];
+    });
     if (missing.length === 0) return;
 
-    const entries = await Promise.all(
-      missing.map(async (id) => {
-        try {
-          return [id, await filesService.getDownloadBlobUrl(id)] as const;
-        } catch {
-          return [id, ''] as const;
-        }
-      }),
-    );
+    missing.forEach((id) => inFlightUrlIdsRef.current.add(id));
 
-    const nextEntries = Object.fromEntries(entries.filter(([, url]) => Boolean(url)));
-    if (Object.keys(nextEntries).length > 0) {
-      resolvedUrlsRef.current = { ...resolvedUrlsRef.current, ...nextEntries };
-      setResolvedUrls((prev) => ({ ...prev, ...nextEntries }));
+    try {
+      const entries = await Promise.all(
+        missing.map(async (id) => {
+          try {
+            return [id, await filesService.getDownloadBlobUrl(id)] as const;
+          } catch {
+            return [id, ''] as const;
+          }
+        }),
+      );
+
+      if (!isMountedRef.current || mountGenerationRef.current !== activeGen) {
+        entries.forEach(([, url]) => {
+          if (url) URL.revokeObjectURL(url);
+        });
+        return;
+      }
+
+      const nextEntries = Object.fromEntries(entries.filter(([, url]) => Boolean(url)));
+      if (Object.keys(nextEntries).length > 0) {
+        resolvedUrlsRef.current = { ...resolvedUrlsRef.current, ...nextEntries };
+        setResolvedUrls((prev) => ({ ...prev, ...nextEntries }));
+      }
+    } finally {
+      if (mountGenerationRef.current === activeGen) {
+        missing.forEach((id) => inFlightUrlIdsRef.current.delete(id));
+      }
     }
   }, []);
 
@@ -75,29 +98,39 @@ export const PhotosPage: React.FC = () => {
         communicationService.listPhotoAlbums(),
         studentsService.listSections().catch(() => []),
       ]);
+      if (!isMountedRef.current) return;
       setAlbums(data);
       setSections(secRes);
 
       const fileIds = data.flatMap((a) => a.photos.map((p) => p.file.id));
       void resolvePhotoUrls(fileIds);
     } catch (err) {
+      if (!isMountedRef.current) return;
       setError(getApiErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [resolvePhotoUrls]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+    mountGenerationRef.current += 1;
     void loadAlbums();
-  }, [loadAlbums]);
-
-  useEffect(() => {
     return () => {
-      Object.values(resolvedUrlsRef.current).forEach((url) => {
+      isMountedRef.current = false;
+      mountGenerationRef.current += 1;
+      const toRevoke = resolvedUrlsRef.current;
+      resolvedUrlsRef.current = {};
+      inFlightUrlIdsRef.current.clear();
+      failedUrlIdsRef.current.clear();
+      setResolvedUrls({});
+      Object.values(toRevoke).forEach((url) => {
         if (url) URL.revokeObjectURL(url);
       });
     };
-  }, []);
+  }, [loadAlbums]);
 
   const openCreateModal = () => {
     if (submittingRef.current) return;
@@ -343,7 +376,22 @@ export const PhotosPage: React.FC = () => {
                       }}
                     >
                       {url ? (
-                        <img src={url} alt={photo.caption || album.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <img
+                          src={url}
+                          alt={photo.caption || album.title}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          onError={() => {
+                            if (failedUrlIdsRef.current.has(photo.file.id)) return;
+                            failedUrlIdsRef.current.add(photo.file.id);
+                            delete resolvedUrlsRef.current[photo.file.id];
+                            setResolvedUrls((prev) => {
+                              const next = { ...prev };
+                              delete next[photo.file.id];
+                              return next;
+                            });
+                            void resolvePhotoUrls([photo.file.id], true);
+                          }}
+                        />
                       ) : (
                         <div style={{ padding: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>Loading image...</div>
                       )}
