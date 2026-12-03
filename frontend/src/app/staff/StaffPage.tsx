@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { GitBranch, Pencil, Plus, Shield, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -9,30 +9,40 @@ import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
-import { useAuth, useNotifications } from '@/hooks';
+import { isPrincipalOrAdmin, ROLE_LABELS } from '@/constants';
+import { useAuth, useNotifications, usePermissions } from '@/hooks';
 import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { staffService } from '@/services/staff.service';
 import { studentsService } from '@/services/students.service';
-import { ClassSection, StaffAssignment, StaffMember, SubjectItem } from '@/types';
+import {
+  ClassSection,
+  RoleCode,
+  SchoolClass,
+  StaffHierarchyResponse,
+  StaffMember,
+  SubjectItem,
+} from '@/types';
 
-type StaffAssignmentWithDates = StaffAssignment & {
-  createdAt?: string;
-  updatedAt?: string;
-};
-
-function getLatestAssignment(staff: StaffMember): StaffAssignmentWithDates | null {
-  const list = (staff.staffAssignments ?? []) as StaffAssignmentWithDates[];
-  if (list.length === 0) return null;
-  return [...list].sort((a, b) =>
-    (b.updatedAt ?? b.createdAt ?? '').localeCompare(a.updatedAt ?? a.createdAt ?? ''),
-  )[0];
+function isSecretaryAllowedClassName(name: string): boolean {
+  const n = name.trim().toLowerCase().replace(/\s+/g, ' ');
+  return n !== 'class 11' && n !== 'class 12' && n !== 'grade 11' && n !== 'grade 12';
 }
 
 export const StaffPage: React.FC = () => {
   const { user } = useAuth();
+  const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+
+  const isPrincipal = isPrincipalOrAdmin(user?.role);
+  const isVicePrincipal = user?.role === 'VICE_PRINCIPAL';
+  const canManageHierarchy = isPrincipal && hasPermission('STAFF_HIERARCHY_MANAGE');
+  const canCreateOrEditTeachers =
+    (isPrincipal && (hasPermission('STAFF_MANAGE') || hasPermission('TEACHER_MANAGE'))) ||
+    (isVicePrincipal && hasPermission('TEACHER_MANAGE'));
+  const canAssignTeachers = (isPrincipal || isVicePrincipal) && hasPermission('STAFF_ASSIGN');
+  const showHierarchyView = isPrincipal || isVicePrincipal || user?.role === 'SECRETARY';
+  const showPrivateColumns = isPrincipal || isVicePrincipal || user?.role === 'SECRETARY';
 
   const initialStaffCache = staffService.getCachedStaff();
   const initialActiveStaff = (initialStaffCache?.items ?? []).filter(
@@ -41,8 +51,11 @@ export const StaffPage: React.FC = () => {
   const initialSectionsCache = studentsService.getCachedSections() ?? [];
 
   const [staffList, setStaffList] = useState<StaffMember[]>(initialActiveStaff);
+  const [hierarchy, setHierarchy] = useState<StaffHierarchyResponse | null>(null);
+  const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [sections, setSections] = useState<ClassSection[]>(initialSectionsCache);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  const [roleFilter, setRoleFilter] = useState<string>('');
   const [loading, setLoading] = useState(!initialStaffCache);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,20 +65,26 @@ export const StaffPage: React.FC = () => {
   const [deletingStaff, setDeletingStaff] = useState<StaffMember | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [createdPinBanner, setCreatedPinBanner] = useState<{ name: string; phone: string; pin: string } | null>(null);
 
+  const [newRoleCode, setNewRoleCode] = useState<RoleCode>('TEACHER');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [employeeCode, setEmployeeCode] = useState('');
   const [designation, setDesignation] = useState('Subject Teacher');
   const [qualification, setQualification] = useState('');
+  const [pinOrPassword, setPinOrPassword] = useState('');
+  const [selectedSecretaryClassIds, setSelectedSecretaryClassIds] = useState<string[]>([]);
 
   const [editEmployeeCode, setEditEmployeeCode] = useState('');
   const [editFullName, setEditFullName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [editDesignation, setEditDesignation] = useState('');
   const [editQualification, setEditQualification] = useState('');
+  const [editAssignedClassIds, setEditAssignedClassIds] = useState<string[]>([]);
 
-  const [assignStaffId, setAssignStaffId] = useState(initialActiveStaff[0]?.id ?? '');
+  const [assignStaffId, setAssignStaffId] = useState('');
   const [assignSectionId, setAssignSectionId] = useState(initialSectionsCache[0]?.id ?? '');
   const [assignSubjectId, setAssignSubjectId] = useState('');
   const [isClassTeacher, setIsClassTeacher] = useState(false);
@@ -73,71 +92,90 @@ export const StaffPage: React.FC = () => {
   const metadataLoadedRef = useRef(false);
 
   const loadAssignMetadataLazy = useCallback(async () => {
-    if (!isAdmin || metadataLoadedRef.current) return;
+    if ((!canAssignTeachers && !canManageHierarchy) || metadataLoadedRef.current) return;
     try {
-      const secRes = await studentsService.listSections();
-      const subjRes = await academicsService.listSubjects();
+      const [secRes, subjRes, clsRes] = await Promise.all([
+        studentsService.listSections(),
+        academicsService.listSubjects(),
+        studentsService.listClasses(),
+      ]);
       metadataLoadedRef.current = true;
       setSections(secRes);
       setSubjects(subjRes);
+      setClasses(clsRes.filter((c) => c.isActive !== false));
       if (secRes[0]) {
         setAssignSectionId((prev) => prev || secRes[0].id);
       }
     } catch {
-      // Loaded on demand when Assign modal opens if transient failure occurs
+      // Loaded on demand if needed
     }
-  }, [isAdmin]);
+  }, [canAssignTeachers, canManageHierarchy]);
 
-  const loadData = useCallback(async (forceRefresh = false) => {
-    const cached = forceRefresh ? null : staffService.getCachedStaff();
-    if (cached) {
-      const cachedActive = cached.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
-      setStaffList(cachedActive);
-      if (cachedActive[0]) {
-        setAssignStaffId((prev) => prev || cachedActive[0].id);
+  const loadData = useCallback(
+    async (forceRefresh = false) => {
+      const cached = forceRefresh ? null : staffService.getCachedStaff();
+      if (cached) {
+        const cachedActive = cached.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
+        setStaffList(cachedActive);
+        setLoading(false);
+      } else if (staffList.length === 0) {
+        setLoading(true);
       }
-      setLoading(false);
-    } else if (staffList.length === 0) {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const staffRes = await staffService.listStaff();
-      const activeItems = staffRes.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
-      setStaffList(activeItems);
-      if (activeItems[0]) {
-        setAssignStaffId((prev) => prev || activeItems[0].id);
+      setError(null);
+      try {
+        const [staffRes, hierarchyRes] = await Promise.all([
+          staffService.listStaff(roleFilter ? { roleCode: roleFilter as RoleCode } : undefined),
+          showHierarchyView ? staffService.getHierarchy().catch(() => null) : Promise.resolve(null),
+        ]);
+        const activeItems = staffRes.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
+        setStaffList(activeItems);
+        setHierarchy(hierarchyRes);
+        const firstTeacher = activeItems.find((s) => s.isTeacher && (s.roleCode ?? 'TEACHER') === 'TEACHER');
+        if (firstTeacher) {
+          setAssignStaffId((prev) => prev || firstTeacher.id);
+        }
+        void loadAssignMetadataLazy();
+      } catch (err) {
+        if (!cached && staffList.length === 0) {
+          setError(getApiErrorMessage(err));
+        }
+      } finally {
+        setLoading(false);
       }
-      void loadAssignMetadataLazy();
-    } catch (err) {
-      if (!cached && staffList.length === 0) {
-        setError(getApiErrorMessage(err));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [loadAssignMetadataLazy]);
+    },
+    [loadAssignMetadataLazy, roleFilter, showHierarchyView],
+  );
 
   useEffect(() => {
-    void loadData();
+    void loadData(true);
   }, [loadData]);
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await staffService.createStaff({
-        fullName,
-        phone,
-        employeeCode,
-        designation,
-        qualification: qualification || undefined,
-        isTeacher: true,
+      const res = await staffService.createStaff({
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        email: email.trim() || undefined,
+        employeeCode: employeeCode.trim(),
+        designation: designation.trim(),
+        qualification: qualification.trim() || undefined,
+        roleCode: newRoleCode,
+        isTeacher: newRoleCode === 'TEACHER',
+        pinOrPassword: pinOrPassword.trim() || undefined,
+        ...(newRoleCode === 'SECRETARY' ? { assignedClassIds: selectedSecretaryClassIds } : {}),
       });
-      showToast('success', 'Teacher added and pre-registered.');
+      if (res.temporaryPin) {
+        setCreatedPinBanner({ name: res.user.fullName, phone: res.user.phone ?? phone, pin: res.temporaryPin });
+      }
+      showToast('success', `${ROLE_LABELS[newRoleCode]} added successfully.`);
       setStaffModal(false);
       setFullName('');
       setPhone('');
+      setEmail('');
       setEmployeeCode('');
+      setPinOrPassword('');
+      setSelectedSecretaryClassIds([]);
       await loadData(true);
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -166,6 +204,26 @@ export const StaffPage: React.FC = () => {
     }
   };
 
+  const handleRemoveAssignment = async (assignmentId: string) => {
+    try {
+      await staffService.deleteAssignment(assignmentId);
+      showToast('success', 'Assignment removed.');
+      await loadData(true);
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const canEditOrDeleteRow = (staff: StaffMember): boolean => {
+    const targetRole = staff.roleCode ?? staff.user?.role?.code ?? 'TEACHER';
+    if (targetRole === 'PRINCIPAL' || targetRole === 'SCHOOL_ADMIN' || targetRole === 'SUPER_ADMIN') {
+      return isPrincipal && staff.userId !== user?.id;
+    }
+    if (isPrincipal) return canCreateOrEditTeachers;
+    if (isVicePrincipal) return canCreateOrEditTeachers && targetRole === 'TEACHER';
+    return false;
+  };
+
   const openEditStaffModal = (staff: StaffMember) => {
     setEditingStaff(staff);
     setEditEmployeeCode(staff.employeeCode);
@@ -173,6 +231,8 @@ export const StaffPage: React.FC = () => {
     setEditPhone(staff.user.phone ?? '');
     setEditDesignation(staff.designation);
     setEditQualification(staff.qualification ?? '');
+    setEditAssignedClassIds((staff.assignedClasses ?? []).map((c) => c.id));
+    void loadAssignMetadataLazy();
   };
 
   const handleEditStaff = async (e: React.FormEvent) => {
@@ -194,37 +254,22 @@ export const StaffPage: React.FC = () => {
     try {
       const codeChanged = trimmedCode !== editingStaff.employeeCode;
       const phoneChanged = Boolean(trimmedPhone && trimmedPhone !== (editingStaff.user.phone ?? ''));
+      const isSecretary = (editingStaff.roleCode ?? editingStaff.user?.role?.code) === 'SECRETARY';
 
-      const updated = await staffService.updateStaff(editingStaff.id, {
+      await staffService.updateStaff(editingStaff.id, {
         fullName: trimmedName,
         designation: trimmedDesignation,
         qualification: trimmedQual,
         ...(codeChanged ? { employeeCode: trimmedCode } : {}),
         ...(phoneChanged ? { phone: trimmedPhone } : {}),
+        ...(isPrincipal && isSecretary ? { assignedClassIds: editAssignedClassIds } : {}),
       });
 
-      setStaffList((prev) =>
-        prev.map((s) =>
-          s.id === updated.id
-            ? {
-                ...s,
-                ...updated,
-                user: { ...s.user, ...updated.user },
-                staffAssignments: updated.staffAssignments ?? s.staffAssignments,
-              }
-            : s,
-        ),
-      );
       showToast('success', `Updated ${trimmedName} successfully.`);
       setEditingStaff(null);
-      void loadData(true);
+      await loadData(true);
     } catch (err) {
-      const msg = getApiErrorMessage(err);
-      if (msg.includes('should not exist')) {
-        showToast('error', 'Restart the backend server (Ctrl+C then npm start) to update Employee Code or Mobile Number.');
-      } else {
-        showToast('error', msg);
-      }
+      showToast('error', getApiErrorMessage(err));
     } finally {
       setSavingEdit(false);
     }
@@ -233,17 +278,11 @@ export const StaffPage: React.FC = () => {
   const handleDeleteStaff = async () => {
     if (!deletingStaff || deletingBusy) return;
     setDeletingBusy(true);
-    const target = deletingStaff;
     try {
-      await staffService.deleteStaff(target.id);
-      setStaffList((prev) => {
-        const remaining = prev.filter((s) => s.id !== target.id);
-        setAssignStaffId((curr) => (curr === target.id ? remaining[0]?.id ?? '' : curr));
-        return remaining;
-      });
-      showToast('success', `Removed ${target.user.fullName} from active staff.`);
+      await staffService.deleteStaff(deletingStaff.id);
+      showToast('success', `Removed ${deletingStaff.user.fullName} from active staff.`);
       setDeletingStaff(null);
-      void loadData(true);
+      await loadData(true);
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     } finally {
@@ -251,26 +290,24 @@ export const StaffPage: React.FC = () => {
     }
   };
 
+  const assignableTeachers = staffList.filter(
+    (s) => s.isTeacher && (s.roleCode ?? s.user?.role?.code ?? 'TEACHER') === 'TEACHER',
+  );
+  const secretaryEligibleClasses = classes.filter((c) => isSecretaryAllowedClassName(c.name));
+
   return (
     <div>
       <PageHeader
-        title="Staff & Teacher Assignments"
-        subtitle="Faculty directory, subject allocations, and class teacher assignments"
+        title="Staff Hierarchy & Teacher Assignments"
+        subtitle="School organizational structure, Vice Principal, Secretary Staff class allocations, and multi-class teacher assignments"
         actions={
-          isAdmin && (
-            <>
+          <>
+            {canAssignTeachers && assignableTeachers.length > 0 && (
               <Button
                 variant="outline"
                 onClick={() => {
-                  const activeStaff = staffList.find((s) => s.id === assignStaffId) ?? staffList[0];
-                  if (activeStaff) {
-                    setAssignStaffId(activeStaff.id);
-                    const latest = getLatestAssignment(activeStaff);
-                    if (latest) {
-                      setAssignSectionId(latest.sectionId);
-                      setAssignSubjectId(latest.subjectId ?? '');
-                      setIsClassTeacher(latest.isClassTeacher);
-                    }
+                  if (!assignStaffId && assignableTeachers[0]) {
+                    setAssignStaffId(assignableTeachers[0].id);
                   }
                   setAssignModal(true);
                   void loadAssignMetadataLazy();
@@ -278,13 +315,169 @@ export const StaffPage: React.FC = () => {
               >
                 <Plus size={16} /> Assign Class / Subject
               </Button>
-              <Button variant="accent" onClick={() => setStaffModal(true)}>
-                <Plus size={16} /> Add Teacher
+            )}
+            {canCreateOrEditTeachers && (
+              <Button
+                variant="accent"
+                onClick={() => {
+                  setNewRoleCode('TEACHER');
+                  setDesignation('Subject Teacher');
+                  setSelectedSecretaryClassIds([]);
+                  setStaffModal(true);
+                  void loadAssignMetadataLazy();
+                }}
+              >
+                <Plus size={16} /> {canManageHierarchy ? 'Add Staff / Teacher' : 'Add Teacher'}
               </Button>
-            </>
-          )
+            )}
+          </>
         }
       />
+
+      {createdPinBanner && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            borderLeft: '4px solid var(--brand-accent)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <div>
+            <strong>Temporary Login PIN Generated for {createdPinBanner.name}:</strong>{' '}
+            <span>
+              Mobile: <code>{createdPinBanner.phone}</code> • Temporary PIN: <code>{createdPinBanner.pin}</code>
+            </span>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setCreatedPinBanner(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {/* Organizational Hierarchy Overview */}
+      {showHierarchyView && hierarchy && (
+        <div className="card" style={{ marginBottom: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+            <GitBranch size={18} color="var(--brand-primary)" />
+            <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--brand-primary)' }}>
+              Organizational Hierarchy
+            </h3>
+          </div>
+
+          {hierarchy.principal && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: 'var(--bg-muted)',
+                borderLeft: '4px solid var(--brand-primary)',
+                marginBottom: 12,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div>
+                <Badge variant="accent">Principal (Super Administrator)</Badge>{' '}
+                <strong style={{ marginLeft: 6 }}>{hierarchy.principal.user.fullName}</strong>{' '}
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  ({hierarchy.principal.employeeCode})
+                </span>
+              </div>
+              {hierarchy.principalDirectClasses?.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {hierarchy.principalDirectClasses.map((c) => (
+                    <Badge key={c.id} variant="primary">Direct: {c.name}</Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {hierarchy.vicePrincipal && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 10,
+                background: '#f8fafc',
+                borderLeft: '4px solid var(--brand-accent)',
+                marginBottom: 12,
+                marginLeft: 18,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div>
+                <Badge variant="primary">Vice Principal</Badge>{' '}
+                <strong style={{ marginLeft: 6 }}>{hierarchy.vicePrincipal.user.fullName}</strong>{' '}
+                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                  ({hierarchy.vicePrincipal.employeeCode}) — Reports to Principal
+                </span>
+              </div>
+              <Badge variant="default">LKG to Class 8 & Secretaries 1–3</Badge>
+            </div>
+          )}
+
+          {hierarchy.secretaries.length > 0 && (
+            <div className="grid-2" style={{ marginLeft: isVicePrincipal ? 0 : 18 }}>
+              {hierarchy.secretaries.map((sec) => (
+                <div
+                  key={sec.id}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    border: '1px solid var(--border-color)',
+                    background: '#fff',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <strong>{sec.user.fullName}</strong>
+                    <Badge variant="default">{sec.employeeCode}</Badge>
+                  </div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>{sec.designation}</div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                    {(sec.assignedClasses ?? []).length > 0 ? (
+                      sec.assignedClasses!.map((c) => (
+                        <Badge key={c.id} variant="primary">{c.name}</Badge>
+                      ))
+                    ) : (
+                      <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>No classes assigned</span>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {showHierarchyView && (
+        <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.88rem', fontWeight: 600 }}>
+            <Shield size={16} color="var(--brand-primary)" /> Filter Role:
+          </div>
+          <select
+            className="select"
+            style={{ width: 'auto', minWidth: 200 }}
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value)}
+          >
+            <option value="">All Authorized Staff</option>
+            <option value="TEACHER">Teachers</option>
+            {(isPrincipal || isVicePrincipal) && <option value="SECRETARY">Secretary Staff</option>}
+            {isPrincipal && <option value="VICE_PRINCIPAL">Vice Principal</option>}
+          </select>
+        </div>
+      )}
 
       {loading ? (
         <LoadingState />
@@ -297,52 +490,115 @@ export const StaffPage: React.FC = () => {
           emptyTitle="No staff members found"
           columns={[
             { key: 'code', header: 'Code', render: (s) => <strong>{s.employeeCode}</strong> },
-            { key: 'name', header: 'Name', render: (s) => s.user.fullName },
+            {
+              key: 'name',
+              header: 'Name & Role',
+              render: (s) => {
+                const rc = (s.roleCode ?? s.user?.role?.code ?? 'TEACHER') as RoleCode;
+                return (
+                  <div>
+                    <div>{s.user.fullName}</div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                      {ROLE_LABELS[rc] ?? rc}
+                      {s.reportsTo?.user?.fullName ? ` • Reports to ${s.reportsTo.user.fullName}` : ''}
+                    </div>
+                  </div>
+                );
+              },
+            },
             { key: 'desig', header: 'Designation', render: (s) => s.designation },
             {
               key: 'assignments',
               header: 'Assigned Classes & Subjects',
               render: (s) => {
-                const latest = getLatestAssignment(s);
-                if (!latest) return '—';
+                const rc = s.roleCode ?? s.user?.role?.code;
+                if (rc === 'SECRETARY') {
+                  const secCls = s.assignedClasses ?? [];
+                  return secCls.length ? (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {secCls.map((c) => (
+                        <Badge key={c.id} variant="primary">{c.name}</Badge>
+                      ))}
+                    </div>
+                  ) : (
+                    'Unassigned'
+                  );
+                }
+                if (rc === 'VICE_PRINCIPAL') {
+                  return <Badge variant="accent">LKG – Class 8</Badge>;
+                }
+                if (rc === 'PRINCIPAL' || rc === 'SCHOOL_ADMIN') {
+                  return <Badge variant="accent">Entire School (LKG – Class 12)</Badge>;
+                }
+                const list = s.staffAssignments ?? [];
+                if (list.length === 0) return '—';
                 return (
-                  <Badge variant={latest.isClassTeacher ? 'accent' : 'primary'}>
-                    {latest.section?.schoolClass?.name} {latest.section?.name}
-                    {latest.subject ? ` • ${latest.subject.name}` : latest.isClassTeacher ? ' • Class Teacher' : ''}
-                  </Badge>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {list.map((a) => (
+                      <Badge key={a.id} variant={a.isClassTeacher ? 'accent' : 'primary'}>
+                        <span>
+                          {a.section?.schoolClass?.name} {a.section?.name}
+                          {a.subject ? ` • ${a.subject.name}` : a.isClassTeacher ? ' • Class Teacher' : ''}
+                        </span>
+                        {canAssignTeachers && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAssignment(a.id)}
+                            title="Remove assignment"
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              cursor: 'pointer',
+                              marginLeft: 6,
+                              padding: 0,
+                              color: 'inherit',
+                              display: 'inline-flex',
+                            }}
+                          >
+                            <X size={12} />
+                          </button>
+                        )}
+                      </Badge>
+                    ))}
+                  </div>
                 );
               },
             },
-            ...(isAdmin
+            ...(showPrivateColumns
+              ? [{ key: 'phone', header: 'Mobile', render: (s: StaffMember) => s.user.phone ?? '—' }]
+              : []),
+            ...(canCreateOrEditTeachers
               ? [
-                  { key: 'phone', header: 'Mobile', render: (s: StaffMember) => s.user.phone ?? '—' },
                   {
                     key: 'actions',
                     header: 'Actions',
-                    render: (s: StaffMember) => (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          style={{ padding: '6px 9px' }}
-                          title="Edit staff"
-                          aria-label={`Edit ${s.user.fullName}`}
-                          onClick={() => openEditStaffModal(s)}
-                        >
-                          <Pencil size={15} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          style={{ padding: '6px 9px' }}
-                          title="Delete staff"
-                          aria-label={`Delete ${s.user.fullName}`}
-                          onClick={() => setDeletingStaff(s)}
-                        >
-                          <Trash2 size={15} />
-                        </Button>
-                      </div>
-                    ),
+                    render: (s: StaffMember) =>
+                      canEditOrDeleteRow(s) ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            style={{ padding: '6px 9px' }}
+                            title="Edit staff"
+                            aria-label={`Edit ${s.user.fullName}`}
+                            onClick={() => openEditStaffModal(s)}
+                          >
+                            <Pencil size={15} />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            style={{ padding: '6px 9px' }}
+                            title="Delete staff"
+                            aria-label={`Delete ${s.user.fullName}`}
+                            onClick={() => setDeletingStaff(s)}
+                          >
+                            <Trash2 size={15} />
+                          </Button>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Protected</span>
+                      ),
                   },
                 ]
               : []),
@@ -350,8 +606,28 @@ export const StaffPage: React.FC = () => {
         />
       )}
 
-      <Modal open={staffModal} title="Add Teacher / Staff" onClose={() => setStaffModal(false)}>
+      {/* Add Staff / Teacher Modal */}
+      <Modal open={staffModal} title="Add Staff / Teacher" onClose={() => setStaffModal(false)}>
         <form onSubmit={handleCreateStaff}>
+          {canManageHierarchy && (
+            <FormField label="Staff Role" required>
+              <select
+                className="select"
+                value={newRoleCode}
+                onChange={(e) => {
+                  const r = e.target.value as RoleCode;
+                  setNewRoleCode(r);
+                  if (r === 'VICE_PRINCIPAL') setDesignation('Vice Principal');
+                  else if (r === 'SECRETARY') setDesignation('Secretary Staff');
+                  else setDesignation('Subject Teacher');
+                }}
+              >
+                <option value="TEACHER">Teacher</option>
+                <option value="SECRETARY">Secretary Staff</option>
+                <option value="VICE_PRINCIPAL">Vice Principal</option>
+              </select>
+            </FormField>
+          )}
           <div className="grid-2">
             <FormField label="Employee Code" required>
               <input className="input" value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} required />
@@ -360,9 +636,14 @@ export const StaffPage: React.FC = () => {
               <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} required />
             </FormField>
           </div>
-          <FormField label="Full Name" required>
-            <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-          </FormField>
+          <div className="grid-2">
+            <FormField label="Full Name" required>
+              <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+            </FormField>
+            <FormField label="Email (optional)">
+              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </FormField>
+          </div>
           <div className="grid-2">
             <FormField label="Designation" required>
               <input className="input" value={designation} onChange={(e) => setDesignation(e.target.value)} required />
@@ -371,35 +652,57 @@ export const StaffPage: React.FC = () => {
               <input className="input" value={qualification} onChange={(e) => setQualification(e.target.value)} />
             </FormField>
           </div>
+          <FormField label="Login PIN / Password (auto-generated if blank)">
+            <input
+              className="input"
+              type="password"
+              value={pinOrPassword}
+              onChange={(e) => setPinOrPassword(e.target.value)}
+              placeholder="Leave blank to auto-generate temporary PIN"
+            />
+          </FormField>
+
+          {newRoleCode === 'SECRETARY' && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: 600, marginBottom: 6 }}>
+                Assign Classes (LKG to Class 10 only — Class 11 & 12 managed by Principal)
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {secretaryEligibleClasses.map((cls) => (
+                  <label key={cls.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.86rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedSecretaryClassIds.includes(cls.id)}
+                      onChange={(e) =>
+                        setSelectedSecretaryClassIds((prev) =>
+                          e.target.checked ? [...prev, cls.id] : prev.filter((id) => id !== cls.id),
+                        )
+                      }
+                    />
+                    <span>{cls.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
           <Button type="submit" variant="accent">
-            Save Teacher
+            Save Staff Member
           </Button>
         </form>
       </Modal>
 
-      <Modal open={assignModal} title="Assign Class & Subject" onClose={() => setAssignModal(false)}>
+      {/* Assign Class & Subject Modal */}
+      <Modal open={assignModal} title="Assign Class & Subject to Teacher" onClose={() => setAssignModal(false)}>
         <form onSubmit={handleAssign}>
           <FormField label="Teacher" required>
             <select
               className="select"
               value={assignStaffId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setAssignStaffId(nextId);
-                const chosen = staffList.find((s) => s.id === nextId);
-                const latest = chosen ? getLatestAssignment(chosen) : null;
-                if (latest) {
-                  setAssignSectionId(latest.sectionId);
-                  setAssignSubjectId(latest.subjectId ?? '');
-                  setIsClassTeacher(latest.isClassTeacher);
-                } else {
-                  setAssignSubjectId('');
-                  setIsClassTeacher(false);
-                }
-              }}
+              onChange={(e) => setAssignStaffId(e.target.value)}
               required
             >
-              {staffList.map((s) => (
+              {assignableTeachers.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.user.fullName} ({s.employeeCode})
                 </option>
@@ -432,11 +735,12 @@ export const StaffPage: React.FC = () => {
             </label>
           </div>
           <Button type="submit" variant="accent" disabled={submittingAssign}>
-            {submittingAssign ? 'Saving...' : 'Save Assignment'}
+            {submittingAssign ? 'Saving...' : 'Add Assignment'}
           </Button>
         </form>
       </Modal>
 
+      {/* Edit Staff Modal */}
       <Modal
         open={Boolean(editingStaff)}
         title={`Edit Staff — ${editingStaff?.user.fullName ?? ''}`}
@@ -486,6 +790,31 @@ export const StaffPage: React.FC = () => {
               />
             </FormField>
           </div>
+
+          {isPrincipal && (editingStaff?.roleCode ?? editingStaff?.user?.role?.code) === 'SECRETARY' && (
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: 600, marginBottom: 6 }}>
+                Assigned Classes (LKG to Class 10)
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {secretaryEligibleClasses.map((cls) => (
+                  <label key={cls.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.86rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={editAssignedClassIds.includes(cls.id)}
+                      onChange={(e) =>
+                        setEditAssignedClassIds((prev) =>
+                          e.target.checked ? [...prev, cls.id] : prev.filter((id) => id !== cls.id),
+                        )
+                      }
+                    />
+                    <span>{cls.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
           <Button type="submit" variant="accent" disabled={savingEdit}>
             {savingEdit ? 'Saving...' : 'Save Changes'}
           </Button>
@@ -499,7 +828,7 @@ export const StaffPage: React.FC = () => {
         confirmLabel="Delete"
         busy={deletingBusy}
         onConfirm={handleDeleteStaff}
-        onCancel={() => !deletingBusy && setDeletingStaff(null)}
+        onCancel={() => setDeletingStaff(null)}
       />
     </div>
   );

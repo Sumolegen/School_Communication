@@ -6,6 +6,7 @@ import { isTransientDbConnectionError, PrismaService, withDbConnectionRetry } fr
 import { PermissionsService } from '@core/permissions/permissions.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
+import { isVicePrincipalAllowedClass } from '@shared/utils';
 
 interface JwtPayload {
   sub: string;
@@ -39,11 +40,34 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             staffProfile: {
               include: {
                 staffAssignments: {
-                  orderBy: { createdAt: 'desc' },
-                  take: 1,
-                  select: { sectionId: true },
+                  include: {
+                    section: {
+                      select: {
+                        id: true,
+                        classId: true,
+                        schoolClass: { select: { isActive: true } },
+                      },
+                    },
+                  },
                 },
-                classTeacherSections: { select: { id: true } },
+                classTeacherSections: {
+                  select: {
+                    id: true,
+                    classId: true,
+                    schoolClass: { select: { isActive: true } },
+                  },
+                },
+                secretaryClassAssignments: {
+                  include: {
+                    schoolClass: {
+                      select: {
+                        id: true,
+                        isActive: true,
+                        sections: { select: { id: true } },
+                      },
+                    },
+                  },
+                },
               },
             },
             studentProfile: { select: { id: true, isActive: true } },
@@ -63,6 +87,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
     if (!user || !user.isActive || !user.isPreRegistered) {
       throw new UnauthorizedException('Account is inactive or not pre-registered.');
+    }
+
+    if (user.staffProfile && user.staffProfile.isActive === false) {
+      throw new UnauthorizedException('Staff profile is deactivated.');
     }
 
     if (user.schoolId && user.school) {
@@ -91,11 +119,50 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       linkedStudentIds.push(user.studentProfile.id);
     }
 
-    const assignedSectionIds: string[] = user.staffProfile
-      ? user.staffProfile.staffAssignments.length > 0
-        ? [user.staffProfile.staffAssignments[0].sectionId]
-        : Array.from(new Set(user.staffProfile.classTeacherSections.map((s) => s.id)))
-      : [];
+    let assignedSectionIds: string[] = [];
+    let assignedClassIds: string[] = [];
+
+    if (role === RoleCode.TEACHER && user.staffProfile) {
+      const secSet = new Set<string>();
+      const clsSet = new Set<string>();
+      for (const a of user.staffProfile.staffAssignments) {
+        if (a.section?.schoolClass?.isActive !== false) {
+          secSet.add(a.sectionId);
+          if (a.section?.classId) clsSet.add(a.section.classId);
+        }
+      }
+      for (const sec of user.staffProfile.classTeacherSections) {
+        if (sec.schoolClass?.isActive !== false) {
+          secSet.add(sec.id);
+          clsSet.add(sec.classId);
+        }
+      }
+      assignedSectionIds = Array.from(secSet);
+      assignedClassIds = Array.from(clsSet);
+    } else if (role === RoleCode.SECRETARY && user.staffProfile) {
+      const clsSet = new Set<string>();
+      const secSet = new Set<string>();
+      for (const sa of user.staffProfile.secretaryClassAssignments) {
+        if (sa.schoolClass?.isActive) {
+          clsSet.add(sa.classId);
+          for (const sec of sa.schoolClass.sections) {
+            secSet.add(sec.id);
+          }
+        }
+      }
+      assignedClassIds = Array.from(clsSet);
+      assignedSectionIds = Array.from(secSet);
+    } else if (role === RoleCode.VICE_PRINCIPAL && user.schoolId) {
+      const schoolClasses = await withDbConnectionRetry(() =>
+        this.prisma.schoolClass.findMany({
+          where: { schoolId: user.schoolId!, isActive: true },
+          select: { id: true, name: true, displayOrder: true, sections: { select: { id: true } } },
+        }),
+      );
+      const vpClasses = schoolClasses.filter((c) => isVicePrincipalAllowedClass(c));
+      assignedClassIds = vpClasses.map((c) => c.id);
+      assignedSectionIds = vpClasses.flatMap((c) => c.sections.map((s) => s.id));
+    }
 
     return {
       userId: user.id,
@@ -108,6 +175,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       studentId: user.studentProfile?.id ?? null,
       linkedStudentIds,
       assignedSectionIds,
+      assignedClassIds,
     };
   }
 }

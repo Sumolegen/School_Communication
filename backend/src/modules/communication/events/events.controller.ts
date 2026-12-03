@@ -17,14 +17,14 @@ export class EventsController {
     return this.eventsService.list(query, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('EVENT_MANAGE')
   @Post()
   create(@Body() dto: CreateEventDto, @CurrentUser() user: AuthUser) {
     return this.eventsService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('EVENT_MANAGE')
   @Patch(':id')
   update(
@@ -35,7 +35,7 @@ export class EventsController {
     return this.eventsService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('EVENT_MANAGE')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

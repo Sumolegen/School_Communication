@@ -1,12 +1,16 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { AuthUser } from '@shared/interfaces';
 import { resolveEffectiveSchoolId, toDateOnly } from '@shared/utils';
 import { CreateAcademicYearDto, UpdateAcademicYearDto } from './academic-years.dto';
 
 @Injectable()
 export class AcademicYearsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
 
   async findAll(user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
@@ -36,7 +40,7 @@ export class AcademicYearsService {
       throw new BadRequestException('Academic year endDate must be after startDate.');
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       if (dto.isCurrent) {
         await tx.academicYear.updateMany({
           where: { schoolId, isCurrent: true },
@@ -53,6 +57,18 @@ export class AcademicYearsService {
         },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'ACADEMIC_YEAR_CREATE',
+      entityType: 'ACADEMIC_YEAR',
+      entityId: created.id,
+      description: `Created academic year "${created.name}"${created.isCurrent ? ' (active)' : ''}.`,
+    });
+
+    return created;
   }
 
   async update(id: string, dto: UpdateAcademicYearDto, user: AuthUser) {
@@ -60,7 +76,7 @@ export class AcademicYearsService {
     const existing = await this.prisma.academicYear.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Academic year not found.');
 
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       if (dto.isCurrent) {
         await tx.academicYear.updateMany({
           where: { schoolId, isCurrent: true, id: { not: id } },
@@ -77,5 +93,17 @@ export class AcademicYearsService {
         },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: dto.isCurrent ? 'ACADEMIC_YEAR_ACTIVATE' : 'ACADEMIC_YEAR_UPDATE',
+      entityType: 'ACADEMIC_YEAR',
+      entityId: updated.id,
+      description: `Updated academic year "${updated.name}"${dto.isCurrent ? ' (activated)' : ''}.`,
+    });
+
+    return updated;
   }
 }

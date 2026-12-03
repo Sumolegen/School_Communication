@@ -23,14 +23,14 @@ export class AlertsController {
     return this.alertsService.list(user, page, limit, studentId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ALERT_PUBLISH')
   @Post()
   create(@Body() dto: CreateAlertDto, @CurrentUser() user: AuthUser) {
     return this.alertsService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ALERT_PUBLISH')
   @Patch(':id')
   update(
@@ -41,7 +41,7 @@ export class AlertsController {
     return this.alertsService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ALERT_PUBLISH')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

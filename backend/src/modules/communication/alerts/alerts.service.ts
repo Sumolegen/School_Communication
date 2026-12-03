@@ -10,7 +10,11 @@ export class AlertsService {
   constructor(private readonly announcementsService: AnnouncementsService) {}
 
   private assertAdminRole(user: AuthUser): void {
-    if (user.role !== RoleCode.SCHOOL_ADMIN && user.role !== RoleCode.SUPER_ADMIN) {
+    if (
+      user.role !== RoleCode.PRINCIPAL &&
+      user.role !== RoleCode.SCHOOL_ADMIN &&
+      user.role !== RoleCode.SUPER_ADMIN
+    ) {
       throw new ForbiddenException('Only administrators are allowed to manage school alerts.');
     }
   }

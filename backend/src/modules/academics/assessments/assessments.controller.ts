@@ -17,14 +17,14 @@ export class AssessmentsController {
     return this.assessmentsService.list(query, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('EXAM_MANAGE')
   @Post()
   create(@Body() dto: CreateAssessmentDto, @CurrentUser() user: AuthUser) {
     return this.assessmentsService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('EXAM_MANAGE')
   @Patch(':id')
   update(
@@ -35,7 +35,7 @@ export class AssessmentsController {
     return this.assessmentsService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('EXAM_MANAGE')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

@@ -22,7 +22,7 @@ export class AcademicYearsController {
     return this.service.getCurrent(user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ACADEMIC_YEAR_MANAGE')
   @Post()
   create(
@@ -33,7 +33,7 @@ export class AcademicYearsController {
     return this.service.create(dto, user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('ACADEMIC_YEAR_MANAGE')
   @Patch(':id')
   update(

@@ -21,3 +21,9 @@ export enum RelationshipType {
   MOTHER = 'MOTHER',
   GUARDIAN = 'GUARDIAN',
 }
+
+export enum StudentStatus {
+  ACTIVE = 'ACTIVE',
+  INACTIVE = 'INACTIVE',
+  TRANSFERRED = 'TRANSFERRED',
+}

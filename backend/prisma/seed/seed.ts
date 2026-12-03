@@ -1,4 +1,16 @@
-import { PrismaClient, RoleCode, AttendanceStatus, DayOfWeek, ExamTermType, EventType, PriorityLevel, AnnouncementKind, TargetScope, RelationshipType } from '@prisma/client';
+import {
+  AnnouncementKind,
+  AttendanceStatus,
+  DayOfWeek,
+  EventType,
+  ExamTermType,
+  PriorityLevel,
+  PrismaClient,
+  RelationshipType,
+  RoleCode,
+  StudentStatus,
+  TargetScope,
+} from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
@@ -7,13 +19,19 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
   { code: 'PLATFORM_SCHOOL_MANAGE', module: 'school', description: 'Onboard and manage schools across platform' },
   { code: 'SCHOOL_BRANDING_MANAGE', module: 'school', description: 'Configure school branding and messaging settings' },
   { code: 'ACADEMIC_YEAR_MANAGE', module: 'academic-years', description: 'Create and activate academic years' },
-  { code: 'USER_MANAGE', module: 'users', description: 'Pre-register and manage school users' },
+  { code: 'USER_MANAGE', module: 'users', description: 'Pre-register and manage school users and roles' },
   { code: 'PERMISSION_MANAGE', module: 'permissions', description: 'Configure school-level role permission overrides' },
   { code: 'STUDENT_MANAGE', module: 'students', description: 'Create and update student profiles and parent links' },
   { code: 'STUDENT_VIEW', module: 'students', description: 'View authorized student profiles' },
+  { code: 'STUDENT_PROMOTE', module: 'students', description: 'Promote students to next academic year and class' },
+  { code: 'PARENT_VIEW', module: 'students', description: 'View parent profiles linked to authorized classes' },
+  { code: 'PARENT_MANAGE', module: 'students', description: 'Create and manage parent accounts for authorized classes' },
   { code: 'CLASS_MANAGE', module: 'students', description: 'Manage school classes and sections' },
-  { code: 'STAFF_MANAGE', module: 'staff', description: 'Manage staff profiles and directory' },
+  { code: 'STAFF_MANAGE', module: 'staff', description: 'Manage all staff profiles and directory' },
+  { code: 'STAFF_HIERARCHY_MANAGE', module: 'staff', description: 'Manage Vice Principal, Secretary Staff, and class assignments' },
+  { code: 'TEACHER_MANAGE', module: 'staff', description: 'Create and manage teacher accounts within authorized scope' },
   { code: 'STAFF_ASSIGN', module: 'staff', description: 'Assign teachers to classes and subjects' },
+  { code: 'AUDIT_LOG_VIEW', module: 'audit-logs', description: 'View authorized staff activity audit logs' },
   { code: 'ANNOUNCEMENT_PUBLISH', module: 'communication', description: 'Publish school or class announcements' },
   { code: 'ALERT_PUBLISH', module: 'communication', description: 'Publish urgent or normal school alerts' },
   { code: 'CIRCULAR_PUBLISH', module: 'communication', description: 'Publish official school circulars' },
@@ -33,9 +51,48 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
   { code: 'ANALYTICS_VIEW', module: 'analytics', description: 'View authorized analytics dashboards and charts' },
 ];
 
+const SCHOOL_PRINCIPAL_PERMISSIONS = PERMISSIONS.filter((p) => p.code !== 'PLATFORM_SCHOOL_MANAGE').map((p) => p.code);
+
 const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
   SUPER_ADMIN: PERMISSIONS.map((p) => p.code),
-  SCHOOL_ADMIN: PERMISSIONS.filter((p) => p.code !== 'PLATFORM_SCHOOL_MANAGE').map((p) => p.code),
+  PRINCIPAL: SCHOOL_PRINCIPAL_PERMISSIONS,
+  SCHOOL_ADMIN: SCHOOL_PRINCIPAL_PERMISSIONS,
+  VICE_PRINCIPAL: [
+    'STUDENT_VIEW',
+    'STUDENT_MANAGE',
+    'STUDENT_PROMOTE',
+    'PARENT_VIEW',
+    'PARENT_MANAGE',
+    'TEACHER_MANAGE',
+    'STAFF_ASSIGN',
+    'AUDIT_LOG_VIEW',
+    'ANNOUNCEMENT_PUBLISH',
+    'CIRCULAR_PUBLISH',
+    'EVENT_MANAGE',
+    'HOMEWORK_PUBLISH',
+    'CLASS_UPDATE_PUBLISH',
+    'PHOTO_UPLOAD',
+    'MESSAGE_SEND',
+    'ATTENDANCE_MARK',
+    'ATTENDANCE_VIEW',
+    'TIMETABLE_MANAGE',
+    'TIMETABLE_VIEW',
+    'SUBJECT_MANAGE',
+    'EXAM_MANAGE',
+    'MARKS_VIEW',
+    'ANALYTICS_VIEW',
+  ],
+  SECRETARY: [
+    'STUDENT_VIEW',
+    'STUDENT_MANAGE',
+    'PARENT_VIEW',
+    'PARENT_MANAGE',
+    'ATTENDANCE_VIEW',
+    'TIMETABLE_VIEW',
+    'MARKS_VIEW',
+    'ANALYTICS_VIEW',
+    'MESSAGE_SEND',
+  ],
   TEACHER: [
     'STUDENT_VIEW',
     'ANNOUNCEMENT_PUBLISH',
@@ -68,23 +125,48 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
   ],
 };
 
+const STANDARD_CLASSES = [
+  { name: 'LKG', legacyName: null, displayOrder: 1 },
+  { name: 'UKG', legacyName: null, displayOrder: 2 },
+  { name: 'Class 1', legacyName: 'Grade 1', displayOrder: 3 },
+  { name: 'Class 2', legacyName: 'Grade 2', displayOrder: 4 },
+  { name: 'Class 3', legacyName: 'Grade 3', displayOrder: 5 },
+  { name: 'Class 4', legacyName: 'Grade 4', displayOrder: 6 },
+  { name: 'Class 5', legacyName: 'Grade 5', displayOrder: 7 },
+  { name: 'Class 6', legacyName: 'Grade 6', displayOrder: 8 },
+  { name: 'Class 7', legacyName: 'Grade 7', displayOrder: 9 },
+  { name: 'Class 8', legacyName: 'Grade 8', displayOrder: 10 },
+  { name: 'Class 9', legacyName: 'Grade 9', displayOrder: 11 },
+  { name: 'Class 10', legacyName: 'Grade 10', displayOrder: 12 },
+  { name: 'Class 11', legacyName: 'Grade 11', displayOrder: 13 },
+  { name: 'Class 12', legacyName: 'Grade 12', displayOrder: 14 },
+];
+
 async function main() {
-  console.log('Seeding School Communication database...');
+  console.log('Seeding School Communication database (Staff Hierarchy, RBAC & LKG-Class 12)...');
 
   const roleRecords: Record<RoleCode, string> = {} as Record<RoleCode, string>;
-  const roleNames: Record<RoleCode, string> = {
-    SUPER_ADMIN: 'Super Admin',
-    SCHOOL_ADMIN: 'School Administrator',
-    TEACHER: 'Teacher',
-    PARENT: 'Parent',
-    STUDENT: 'Student',
+  const roleNames: Record<RoleCode, { name: string; description: string }> = {
+    SUPER_ADMIN: { name: 'Platform Super Admin', description: 'Cross-tenant platform owner' },
+    PRINCIPAL: { name: 'Principal', description: 'School Super Administrator with full school access (LKG-Class 12)' },
+    SCHOOL_ADMIN: { name: 'School Administrator', description: 'Full school administrator role' },
+    VICE_PRINCIPAL: { name: 'Vice Principal', description: 'Reports to Principal; manages LKG to Class 8 and monitors Secretaries 1-3' },
+    SECRETARY: { name: 'Secretary Staff', description: 'Manages students, parents, and records within assigned classes' },
+    TEACHER: { name: 'Teacher', description: 'Manages assigned sections, attendance, homework, and marks' },
+    PARENT: { name: 'Parent', description: 'Views linked children profile, attendance, and academic progress' },
+    STUDENT: { name: 'Student', description: 'Views own profile, timetable, homework, and marks' },
   };
 
   for (const code of Object.values(RoleCode)) {
     const role = await prisma.role.upsert({
       where: { code },
-      update: { name: roleNames[code] },
-      create: { code, name: roleNames[code], isSystem: true },
+      update: { name: roleNames[code].name, description: roleNames[code].description },
+      create: {
+        code,
+        name: roleNames[code].name,
+        description: roleNames[code].description,
+        isSystem: true,
+      },
     });
     roleRecords[code] = role.id;
   }
@@ -101,19 +183,20 @@ async function main() {
 
   for (const [roleCode, codes] of Object.entries(ROLE_DEFAULT_PERMISSIONS) as Array<[RoleCode, string[]]>) {
     const roleId = roleRecords[roleCode];
-    for (const permCode of codes) {
-      await prisma.rolePermission.upsert({
-        where: { roleId_permissionId: { roleId, permissionId: permMap[permCode] } },
-        update: {},
-        create: { roleId, permissionId: permMap[permCode] },
-      });
-    }
+    const desiredIds = codes.map((c) => permMap[c]);
+    await prisma.rolePermission.deleteMany({
+      where: { roleId, permissionId: { notIn: desiredIds } },
+    });
+    await prisma.rolePermission.createMany({
+      data: desiredIds.map((permissionId) => ({ roleId, permissionId })),
+      skipDuplicates: true,
+    });
   }
 
   const defaultPinHash = await bcrypt.hash('1234', 10);
   const adminPasswordHash = await bcrypt.hash('Admin@123', 10);
 
-  // Super Admin
+  // Platform Super Admin
   const existingSuperAdmin = await prisma.user.findFirst({
     where: { schoolId: null, phone: '9999999999' },
   });
@@ -124,7 +207,7 @@ async function main() {
         roleId: roleRecords.SUPER_ADMIN,
         phone: '9999999999',
         pinOrPasswordHash: adminPasswordHash,
-        fullName: 'Super Admin',
+        fullName: 'Platform Super Admin',
         email: 'superadmin@schoolcomm.local',
         isPreRegistered: true,
         isActive: true,
@@ -183,13 +266,18 @@ async function main() {
     });
   }
 
-  // School Admin, Teacher, Parent, Student users
-  const schoolAdminUser = await prisma.user.upsert({
+  // Principal (Dr. Sumathi) — upgrade role safely & create staff profile
+  const principalUser = await prisma.user.upsert({
     where: { schoolId_phone: { schoolId: school.id, phone: '9876543210' } },
-    update: {},
+    update: {
+      roleId: roleRecords.PRINCIPAL,
+      email: 'principal@greenvalley.edu.in',
+      isActive: true,
+      isPreRegistered: true,
+    },
     create: {
       schoolId: school.id,
-      roleId: roleRecords.SCHOOL_ADMIN,
+      roleId: roleRecords.PRINCIPAL,
       phone: '9876543210',
       pinOrPasswordHash: adminPasswordHash,
       fullName: 'Dr. Sumathi',
@@ -199,6 +287,218 @@ async function main() {
     },
   });
 
+  const principalProfile = await prisma.staffProfile.upsert({
+    where: { userId: principalUser.id },
+    update: {
+      designation: 'Principal',
+      isTeacher: false,
+      isActive: true,
+    },
+    create: {
+      schoolId: school.id,
+      userId: principalUser.id,
+      employeeCode: 'PRIN-001',
+      designation: 'Principal',
+      qualification: 'Ph.D., M.Ed.',
+      isTeacher: false,
+      isActive: true,
+    },
+  });
+
+  // Vice Principal reporting to Principal
+  const vpUser = await prisma.user.upsert({
+    where: { schoolId_phone: { schoolId: school.id, phone: '9876543220' } },
+    update: {
+      roleId: roleRecords.VICE_PRINCIPAL,
+      isActive: true,
+      isPreRegistered: true,
+    },
+    create: {
+      schoolId: school.id,
+      roleId: roleRecords.VICE_PRINCIPAL,
+      phone: '9876543220',
+      pinOrPasswordHash: adminPasswordHash,
+      fullName: 'Rajesh Menon',
+      email: 'vp@greenvalley.edu.in',
+      isPreRegistered: true,
+      isActive: true,
+    },
+  });
+
+  await prisma.staffProfile.upsert({
+    where: { userId: vpUser.id },
+    update: {
+      reportsToId: principalProfile.id,
+      isTeacher: false,
+      isActive: true,
+    },
+    create: {
+      schoolId: school.id,
+      userId: vpUser.id,
+      employeeCode: 'VP-001',
+      designation: 'Vice Principal (LKG - Class 8)',
+      qualification: 'M.Sc., M.Ed.',
+      isTeacher: false,
+      reportsToId: principalProfile.id,
+      isActive: true,
+    },
+  });
+
+  // Classes LKG to Class 12 — safely reconcile legacy "Grade X" names without duplicating or losing sections/students
+  const classByName: Record<string, { id: string; name: string }> = {};
+  for (const clsSpec of STANDARD_CLASSES) {
+    const existingCanonical = await prisma.schoolClass.findUnique({
+      where: { schoolId_name: { schoolId: school.id, name: clsSpec.name } },
+    });
+
+    if (existingCanonical) {
+      const updated = await prisma.schoolClass.update({
+        where: { id: existingCanonical.id },
+        data: { displayOrder: clsSpec.displayOrder, isActive: true },
+      });
+      classByName[clsSpec.name] = updated;
+    } else if (clsSpec.legacyName) {
+      const existingLegacy = await prisma.schoolClass.findUnique({
+        where: { schoolId_name: { schoolId: school.id, name: clsSpec.legacyName } },
+      });
+      if (existingLegacy) {
+        const renamed = await prisma.schoolClass.update({
+          where: { id: existingLegacy.id },
+          data: { name: clsSpec.name, displayOrder: clsSpec.displayOrder, isActive: true },
+        });
+        classByName[clsSpec.name] = renamed;
+      } else {
+        const created = await prisma.schoolClass.create({
+          data: {
+            schoolId: school.id,
+            name: clsSpec.name,
+            displayOrder: clsSpec.displayOrder,
+            isActive: true,
+          },
+        });
+        classByName[clsSpec.name] = created;
+      }
+    } else {
+      const created = await prisma.schoolClass.create({
+        data: {
+          schoolId: school.id,
+          name: clsSpec.name,
+          displayOrder: clsSpec.displayOrder,
+          isActive: true,
+        },
+      });
+      classByName[clsSpec.name] = created;
+    }
+
+    // Ensure every class has at least one section in the current academic year without modifying existing sections
+    const existingSecCount = await prisma.section.count({
+      where: { schoolId: school.id, classId: classByName[clsSpec.name].id, academicYearId: academicYear.id },
+    });
+    if (existingSecCount === 0) {
+      await prisma.section.create({
+        data: {
+          schoolId: school.id,
+          classId: classByName[clsSpec.name].id,
+          academicYearId: academicYear.id,
+          name: 'A',
+        },
+      });
+    }
+  }
+
+  // Four Secretary Staff accounts with strict class ranges
+  const secretaryConfigs = [
+    {
+      employeeCode: 'SEC-001',
+      phone: '9876543221',
+      fullName: 'Kavitha Nair',
+      email: 'secretary1@greenvalley.edu.in',
+      designation: 'Secretary Staff 1 (LKG - Class 1)',
+      classNames: ['LKG', 'UKG', 'Class 1'],
+    },
+    {
+      employeeCode: 'SEC-002',
+      phone: '9876543222',
+      fullName: 'Meenakshi Iyer',
+      email: 'secretary2@greenvalley.edu.in',
+      designation: 'Secretary Staff 2 (Classes 2 - 5)',
+      classNames: ['Class 2', 'Class 3', 'Class 4', 'Class 5'],
+    },
+    {
+      employeeCode: 'SEC-003',
+      phone: '9876543223',
+      fullName: 'Arun Kumar',
+      email: 'secretary3@greenvalley.edu.in',
+      designation: 'Secretary Staff 3 (Classes 6 - 8)',
+      classNames: ['Class 6', 'Class 7', 'Class 8'],
+    },
+    {
+      employeeCode: 'SEC-004',
+      phone: '9876543224',
+      fullName: 'Divya Krishnan',
+      email: 'secretary4@greenvalley.edu.in',
+      designation: 'Secretary Staff 4 (Classes 9 - 10)',
+      classNames: ['Class 9', 'Class 10'],
+    },
+  ];
+
+  for (const cfg of secretaryConfigs) {
+    const secUser = await prisma.user.upsert({
+      where: { schoolId_phone: { schoolId: school.id, phone: cfg.phone } },
+      update: {
+        roleId: roleRecords.SECRETARY,
+        isActive: true,
+        isPreRegistered: true,
+      },
+      create: {
+        schoolId: school.id,
+        roleId: roleRecords.SECRETARY,
+        phone: cfg.phone,
+        pinOrPasswordHash: adminPasswordHash,
+        fullName: cfg.fullName,
+        email: cfg.email,
+        isPreRegistered: true,
+        isActive: true,
+      },
+    });
+
+    const secStaff = await prisma.staffProfile.upsert({
+      where: { userId: secUser.id },
+      update: {
+        designation: cfg.designation,
+        reportsToId: principalProfile.id,
+        isTeacher: false,
+        isActive: true,
+      },
+      create: {
+        schoolId: school.id,
+        userId: secUser.id,
+        employeeCode: cfg.employeeCode,
+        designation: cfg.designation,
+        qualification: 'B.Com., Administration',
+        isTeacher: false,
+        reportsToId: principalProfile.id,
+        isActive: true,
+      },
+    });
+
+    for (const cName of cfg.classNames) {
+      const targetClass = classByName[cName];
+      if (targetClass) {
+        await prisma.secretaryClassAssignment.upsert({
+          where: { schoolId_classId: { schoolId: school.id, classId: targetClass.id } },
+          update: { staffId: secStaff.id },
+          create: {
+            schoolId: school.id,
+            staffId: secStaff.id,
+            classId: targetClass.id,
+          },
+        });
+      }
+    }
+  }
+
+  // Ensure existing Teacher, Parent, Student sample records exist
   const teacherUser = await prisma.user.upsert({
     where: { schoolId_phone: { schoolId: school.id, phone: '9876543211' } },
     update: {},
@@ -253,20 +553,12 @@ async function main() {
       designation: 'Senior Mathematics Teacher',
       qualification: 'M.Sc., B.Ed.',
       isTeacher: true,
+      reportsToId: principalProfile.id,
     },
   });
 
-  // Classes & Sections
-  const class5 = await prisma.schoolClass.upsert({
-    where: { schoolId_name: { schoolId: school.id, name: 'Grade 5' } },
-    update: {},
-    create: { schoolId: school.id, name: 'Grade 5', displayOrder: 5 },
-  });
-  const class3 = await prisma.schoolClass.upsert({
-    where: { schoolId_name: { schoolId: school.id, name: 'Grade 3' } },
-    update: {},
-    create: { schoolId: school.id, name: 'Grade 3', displayOrder: 3 },
-  });
+  const class5 = classByName['Class 5'];
+  const class3 = classByName['Class 3'];
 
   const section5A = await prisma.section.upsert({
     where: {
@@ -365,6 +657,7 @@ async function main() {
       sectionId: section5A.id,
       academicYearId: academicYear.id,
       guardianPhone: '9876543212',
+      status: StudentStatus.ACTIVE,
     },
   });
 
@@ -381,6 +674,7 @@ async function main() {
       sectionId: section3B.id,
       academicYearId: academicYear.id,
       guardianPhone: '9876543212',
+      status: StudentStatus.ACTIVE,
     },
   });
 
@@ -425,13 +719,12 @@ async function main() {
     });
   }
 
-  // Sample announcement, event, homework, exam term
   const existingAnnouncements = await prisma.announcement.count({ where: { schoolId: school.id } });
   if (existingAnnouncements === 0) {
     const ann = await prisma.announcement.create({
       data: {
         schoolId: school.id,
-        createdById: schoolAdminUser.id,
+        createdById: principalUser.id,
         title: 'Welcome to Academic Year 2026-2027',
         body: 'School reopens on June 1st. Uniform and book distribution schedules are posted in Circulars.',
         kind: AnnouncementKind.ANNOUNCEMENT,
@@ -465,7 +758,7 @@ async function main() {
           eventType: EventType.PTM,
           eventDate: new Date(Date.now() + 7 * 86400000),
           targetScope: TargetScope.ENTIRE_SCHOOL,
-          createdById: schoolAdminUser.id,
+          createdById: principalUser.id,
         },
         {
           schoolId: school.id,
@@ -475,7 +768,7 @@ async function main() {
           eventType: EventType.EVENT,
           eventDate: new Date(Date.now() + 14 * 86400000),
           targetScope: TargetScope.ENTIRE_SCHOOL,
-          createdById: schoolAdminUser.id,
+          createdById: principalUser.id,
         },
       ],
     });
@@ -572,7 +865,7 @@ async function main() {
     },
   });
 
-  console.log('Seed completed cleanly.');
+  console.log('Seed completed cleanly: Principal, Vice Principal, 4 Secretaries, Classes LKG-Class 12 initialized.');
 }
 
 main()

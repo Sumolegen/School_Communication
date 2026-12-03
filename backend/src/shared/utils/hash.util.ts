@@ -18,3 +18,7 @@ export function generateNumericOtp(length = 6): string {
   const max = Math.pow(10, length) - 1;
   return String(crypto.randomInt(min, max + 1));
 }
+
+export function generateTemporaryPin(length = 6): string {
+  return generateNumericOtp(length);
+}

@@ -17,12 +17,31 @@ export class ProfilesController {
     return this.profilesService.findAll(query, user);
   }
 
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.SECRETARY,
+  )
+  @RequirePermissions('STUDENT_MANAGE')
+  @Get('next-admission-no')
+  getNextAdmissionNo(@CurrentUser() user: AuthUser, @Query('schoolId') schoolId?: string) {
+    return this.profilesService.getNextAdmissionNo(user, schoolId);
+  }
+
   @Get(':id')
   findOne(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.profilesService.findOne(id, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.SECRETARY,
+  )
   @RequirePermissions('STUDENT_MANAGE')
   @Post()
   create(
@@ -33,7 +52,13 @@ export class ProfilesController {
     return this.profilesService.create(dto, user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.SECRETARY,
+  )
   @RequirePermissions('STUDENT_MANAGE')
   @Patch(':id')
   update(
@@ -44,7 +69,13 @@ export class ProfilesController {
     return this.profilesService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.SECRETARY,
+  )
   @RequirePermissions('STUDENT_MANAGE')
   @Post(':id/parents')
   linkParent(

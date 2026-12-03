@@ -9,7 +9,7 @@ import { StaffDashboardService } from './staff-dashboard.service';
 export class StaffDashboardController {
   constructor(private readonly service: StaffDashboardService) {}
 
-  @Roles(RoleCode.TEACHER, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.TEACHER, RoleCode.SECRETARY, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @Get()
   getSummary(@CurrentUser() user: AuthUser) {
     return this.service.getSummary(user);

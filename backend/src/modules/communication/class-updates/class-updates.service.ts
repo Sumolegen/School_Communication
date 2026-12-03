@@ -34,7 +34,11 @@ export class ClassUpdatesService {
     if (sectionId) {
       await assertSectionAccess(this.prisma, user, sectionId);
       where.sectionId = sectionId;
-    } else if (user.role === RoleCode.TEACHER) {
+    } else if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       const allowed = await getStudentOrParentSectionIds(this.prisma, user);

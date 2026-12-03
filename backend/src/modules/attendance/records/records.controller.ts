@@ -11,6 +11,15 @@ import { RecordsService } from './records.service';
 export class RecordsController {
   constructor(private readonly recordsService: RecordsService) {}
 
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.SECRETARY,
+    RoleCode.TEACHER,
+  )
+  @RequirePermissions('ATTENDANCE_VIEW')
   @Get('roster')
   getRoster(
     @Query('sectionId') sectionId: string,
@@ -39,7 +48,13 @@ export class RecordsController {
     throw new BadRequestException('Provide studentId or sectionId.');
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.TEACHER,
+  )
   @RequirePermissions('ATTENDANCE_MARK')
   @Post('bulk')
   markBulk(@Body() dto: BulkAttendanceDto, @CurrentUser() user: AuthUser) {

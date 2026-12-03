@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { NotificationCategory, PriorityLevel, RoleCode, TargetScope } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
+  assertSectionAccess,
   getMonthRange,
   getStudentOrParentSectionIds,
   resolveEffectiveSchoolId,
@@ -36,6 +37,15 @@ export class EventsService {
         { targetScope: TargetScope.ENTIRE_SCHOOL },
         { sectionId: { in: sectionIds.length ? sectionIds : ['__none__'] } },
       ];
+    } else if (
+      user.role === RoleCode.SECRETARY ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.TEACHER
+    ) {
+      where.OR = [
+        { targetScope: TargetScope.ENTIRE_SCHOOL },
+        { sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] } },
+      ];
     }
 
     return this.prisma.event.findMany({
@@ -58,6 +68,14 @@ export class EventsService {
     }
 
     const scope = dto.targetScope ?? TargetScope.ENTIRE_SCHOOL;
+    if (user.role === RoleCode.VICE_PRINCIPAL) {
+      if (scope === TargetScope.ENTIRE_SCHOOL) {
+        throw new ForbiddenException('Vice Principal can create events for classes LKG to Class 8 only.');
+      }
+      if (dto.sectionId) {
+        await assertSectionAccess(this.prisma, user, dto.sectionId);
+      }
+    }
     const event = await this.prisma.event.create({
       data: {
         schoolId,

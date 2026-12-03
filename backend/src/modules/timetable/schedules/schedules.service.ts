@@ -33,6 +33,16 @@ export class SchedulesService {
         const allowedSections = await getStudentOrParentSectionIds(this.prisma, user);
         where.sectionId = { in: allowedSections.length ? allowedSections : ['__none__'] };
       }
+    } else if (user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY) {
+      if (sectionId) {
+        await assertSectionAccess(this.prisma, user, sectionId);
+        where.sectionId = sectionId;
+      } else {
+        where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
+      }
+      if (teacherStaffId) {
+        where.teacherStaffId = teacherStaffId;
+      }
     } else {
       if (sectionId) {
         await assertSectionAccess(this.prisma, user, sectionId);
@@ -58,8 +68,7 @@ export class SchedulesService {
 
   async createOrUpsertEntry(dto: CreateTimetableEntryDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const section = await this.prisma.section.findFirst({ where: { id: dto.sectionId, schoolId } });
-    if (!section) throw new NotFoundException('Section not found in this school.');
+    const section = await assertSectionAccess(this.prisma, user, dto.sectionId);
 
     const [subject, teacher] = await Promise.all([
       this.prisma.subject.findFirst({ where: { id: dto.subjectId, schoolId } }),
@@ -106,8 +115,7 @@ export class SchedulesService {
 
   async bulkUpsert(dto: BulkUpsertTimetableDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const section = await this.prisma.section.findFirst({ where: { id: dto.sectionId, schoolId } });
-    if (!section) throw new NotFoundException('Section not found in this school.');
+    const section = await assertSectionAccess(this.prisma, user, dto.sectionId);
 
     const academicYearId = dto.academicYearId ?? section.academicYearId;
 
@@ -151,6 +159,7 @@ export class SchedulesService {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.timetableEntry.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Timetable entry not found.');
+    await assertSectionAccess(this.prisma, user, existing.sectionId);
     await this.prisma.timetableEntry.delete({ where: { id } });
     return { deleted: true, id };
   }

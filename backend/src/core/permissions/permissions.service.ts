@@ -1,5 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { resolveEffectiveSchoolId } from '@shared/utils';
@@ -10,7 +11,10 @@ export class PermissionsService {
   private readonly permissionsCache = new Map<string, { permissions: string[]; expiresAt: number }>();
   private readonly cacheTtlMs = 60_000;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
 
   findAllCatalog() {
     return this.prisma.permission.findMany({ orderBy: [{ module: 'asc' }, { code: 'asc' }] });
@@ -63,8 +67,22 @@ export class PermissionsService {
   }
 
   async upsertSchoolOverride(dto: UpsertSchoolPermissionOverrideDto, user: AuthUser, schoolIdParam?: string) {
-    if (dto.roleCode === RoleCode.SUPER_ADMIN) {
-      throw new BadRequestException('Cannot override platform Super Admin permissions at school level.');
+    if (dto.roleCode === RoleCode.SUPER_ADMIN || dto.roleCode === RoleCode.PRINCIPAL) {
+      throw new ForbiddenException('Cannot modify Platform Super Admin or Principal permissions.');
+    }
+
+    if (dto.permissionCode === 'PLATFORM_SCHOOL_MANAGE' && user.role !== RoleCode.SUPER_ADMIN) {
+      throw new ForbiddenException('Cannot grant platform-level school management permission.');
+    }
+
+    if (
+      dto.granted &&
+      (dto.permissionCode === 'PERMISSION_MANAGE' || dto.permissionCode === 'STAFF_HIERARCHY_MANAGE') &&
+      dto.roleCode !== RoleCode.SCHOOL_ADMIN
+    ) {
+      throw new BadRequestException(
+        `Permission "${dto.permissionCode}" is reserved strictly for the Principal / School Admin role.`,
+      );
     }
 
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
@@ -97,6 +115,18 @@ export class PermissionsService {
       },
     });
     this.permissionsCache.delete(`${dto.roleCode}:${schoolId}`);
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: dto.granted ? 'PERMISSION_GRANT' : 'PERMISSION_REVOKE',
+      entityType: 'PERMISSION',
+      entityId: saved.id,
+      description: `${dto.granted ? 'Granted' : 'Revoked'} permission ${dto.permissionCode} for role ${dto.roleCode}.`,
+      metadata: { roleCode: dto.roleCode, permissionCode: dto.permissionCode, granted: dto.granted },
+    });
+
     return saved;
   }
 }

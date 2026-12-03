@@ -1,4 +1,11 @@
-import { ClassSection, PaginatedResponse, SchoolClass, StudentRecord } from '@/types';
+import {
+  ClassSection,
+  PaginatedResponse,
+  ParentAccountRecord,
+  SchoolClass,
+  StudentRecord,
+  StudentStatus,
+} from '@/types';
 import { readOfflineCache, saveOfflineCache, tokenStorage } from '@/utils';
 import { apiClient } from './api';
 
@@ -48,7 +55,7 @@ function writeCachedStudentsData<T>(key: string, data: T): void {
   saveOfflineCache(scoped, data);
 }
 
-function clearStudentsCache(): void {
+export function clearStudentsCache(): void {
   memoryStudentsCache.clear();
   Object.keys(localStorage).forEach((k) => {
     if (k.startsWith('sc_cache_students_')) {
@@ -70,6 +77,8 @@ function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
 }
 
 export const studentsService = {
+  clearCache: clearStudentsCache,
+
   getCachedClasses: () => readCachedStudentsData<SchoolClass[]>('classes'),
 
   listClasses: () =>
@@ -110,13 +119,47 @@ export const studentsService = {
     clearStudentsCache();
     return data;
   },
-  createSection: async (payload: { classId: string; name: string; classTeacherId?: string }) => {
+
+  updateClass: async (id: string, payload: { name?: string; displayOrder?: number; isActive?: boolean }) => {
+    const { data } = await apiClient.patch<SchoolClass>(`/students/classes/${id}`, payload, {
+      timeout: STUDENT_REQUEST_TIMEOUT_MS,
+    });
+    clearStudentsCache();
+    return data;
+  },
+
+  assignSecretaryToClass: async (classId: string, staffId: string | null) => {
+    const { data } = await apiClient.patch(`/students/classes/${classId}/secretary`, { staffId }, {
+      timeout: STUDENT_REQUEST_TIMEOUT_MS,
+    });
+    clearStudentsCache();
+    return data;
+  },
+
+  promoteStudents: async (payload: { studentIds: string[]; targetSectionId: string }) => {
+    const { data } = await apiClient.post<{
+      promotedCount: number;
+      targetSection: { id: string; name: string; className: string; academicYearName: string };
+    }>('/students/classes/promote', payload, {
+      timeout: STUDENT_REQUEST_TIMEOUT_MS,
+    });
+    clearStudentsCache();
+    return data;
+  },
+
+  createSection: async (payload: {
+    classId: string;
+    academicYearId?: string;
+    name: string;
+    classTeacherId?: string;
+  }) => {
     const { data } = await apiClient.post<ClassSection>('/students/classes/sections', payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
     clearStudentsCache();
     return data;
   },
+
   updateSection: async (id: string, payload: { name?: string; className?: string; classTeacherId?: string | null }) => {
     const { data } = await apiClient.patch<ClassSection>(`/students/classes/sections/${id}`, payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
@@ -125,13 +168,34 @@ export const studentsService = {
     return data;
   },
 
-  getCachedStudents: (params?: { sectionId?: string; search?: string; page?: number; limit?: number }) => {
-    const key = `students:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.sectionId ?? ''}:${params?.search ?? ''}`;
+  getNextAdmissionNo: async () => {
+    const { data } = await apiClient.get<{ admissionNo: string }>('/students/profiles/next-admission-no', {
+      timeout: STUDENT_REQUEST_TIMEOUT_MS,
+    });
+    return data.admissionNo;
+  },
+
+  getCachedStudents: (params?: {
+    classId?: string;
+    sectionId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const key = `students:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.classId ?? ''}:${params?.sectionId ?? ''}:${params?.status ?? ''}:${params?.search ?? ''}`;
     const exact = readCachedStudentsData<PaginatedResponse<StudentRecord>>(key);
     if (exact) return exact;
 
-    if (params?.limit === 100 && !params?.sectionId && !params?.search && (params?.page ?? 1) === 1) {
-      const pageOne = readCachedStudentsData<PaginatedResponse<StudentRecord>>('students:1:::');
+    if (
+      params?.limit === 100 &&
+      !params?.classId &&
+      !params?.sectionId &&
+      !params?.status &&
+      !params?.search &&
+      (params?.page ?? 1) === 1
+    ) {
+      const pageOne = readCachedStudentsData<PaginatedResponse<StudentRecord>>('students:1:::::');
       if (pageOne && pageOne.meta.total <= pageOne.items.length) {
         return pageOne;
       }
@@ -139,8 +203,16 @@ export const studentsService = {
     return null;
   },
 
-  listStudents: (params?: { sectionId?: string; search?: string; page?: number; limit?: number }) => {
-    const key = `students:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.sectionId ?? ''}:${params?.search ?? ''}`;
+  listStudents: (params?: {
+    classId?: string;
+    sectionId?: string;
+    academicYearId?: string;
+    status?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const key = `students:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.classId ?? ''}:${params?.sectionId ?? ''}:${params?.status ?? ''}:${params?.search ?? ''}`;
     return dedupeGet(key, async () => {
       const { data } = await apiClient.get<PaginatedResponse<StudentRecord>>('/students/profiles', {
         params,
@@ -150,6 +222,7 @@ export const studentsService = {
       return data;
     });
   },
+
   getStudent: (id: string) =>
     dedupeGet(`student:${id}`, async () => {
       const { data } = await apiClient.get<StudentRecord>(`/students/profiles/${id}`, {
@@ -157,31 +230,43 @@ export const studentsService = {
       });
       return data;
     }),
+
   createStudent: async (payload: {
-    admissionNo: string;
+    admissionNo?: string;
     fullName: string;
     sectionId: string;
     rollNo?: string;
+    dateOfBirth?: string;
     gender?: string;
     bloodGroup?: string;
     guardianPhone?: string;
     parentFullName?: string;
+    parentRelationship?: 'FATHER' | 'MOTHER' | 'GUARDIAN';
     parentPin?: string;
     address?: string;
+    status?: StudentStatus;
   }) => {
-    const { data } = await apiClient.post<StudentRecord>('/students/profiles', payload, {
+    const { data } = await apiClient.post<
+      StudentRecord & { generatedParentCredentials?: { phone: string; temporaryPin: string } | null }
+    >('/students/profiles', payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
     clearStudentsCache();
     return data;
   },
+
   updateStudent: async (
     id: string,
     payload: {
       fullName?: string;
       sectionId?: string;
       rollNo?: string;
+      dateOfBirth?: string;
+      gender?: string;
+      bloodGroup?: string;
       guardianPhone?: string;
+      address?: string;
+      status?: StudentStatus;
       isActive?: boolean;
     },
   ) => {
@@ -196,19 +281,82 @@ export const studentsService = {
 
   listParents: () =>
     dedupeGet('parents', async () => {
-      const { data } = await apiClient.get<PaginatedResponse<ParentOption>>('/users', {
-        params: { roleCode: 'PARENT', limit: 100 },
+      const { data } = await apiClient.get<PaginatedResponse<ParentAccountRecord>>('/parents', {
+        params: { limit: 100 },
         timeout: STUDENT_REQUEST_TIMEOUT_MS,
       });
-      writeCachedStudentsData('parents', data.items);
-      return data.items;
+      const opts: ParentOption[] = data.items.map((p) => ({
+        id: p.id,
+        fullName: p.fullName,
+        phone: p.phone,
+        email: p.email,
+      }));
+      writeCachedStudentsData('parents', opts);
+      return opts;
     }),
-  linkParent: async (studentId: string, payload: {
-    parentPhone: string;
-    parentFullName: string;
+
+  listParentAccounts: (params?: {
+    search?: string;
+    classId?: string;
+    sectionId?: string;
+    includeInactive?: boolean;
+    page?: number;
+    limit?: number;
+  }) =>
+    apiClient
+      .get<PaginatedResponse<ParentAccountRecord>>('/parents', {
+        params,
+        timeout: STUDENT_REQUEST_TIMEOUT_MS,
+      })
+      .then((res) => res.data),
+
+  createParentAccount: async (payload: {
+    fullName: string;
+    phone: string;
+    email?: string;
+    pinOrPassword?: string;
+    studentIds: string[];
     relationship?: 'FATHER' | 'MOTHER' | 'GUARDIAN';
-    parentPin?: string;
   }) => {
+    const { data } = await apiClient.post<{
+      parent: ParentAccountRecord;
+      temporaryPin: string | null;
+    }>('/parents', payload, {
+      timeout: STUDENT_REQUEST_TIMEOUT_MS,
+    });
+    clearStudentsCache();
+    return data;
+  },
+
+  updateParentAccount: async (
+    id: string,
+    payload: {
+      fullName?: string;
+      phone?: string;
+      email?: string;
+      isActive?: boolean;
+      newPinOrPassword?: string;
+      addStudentIds?: string[];
+      removeStudentIds?: string[];
+      relationship?: 'FATHER' | 'MOTHER' | 'GUARDIAN';
+    },
+  ) => {
+    const { data } = await apiClient.patch<ParentAccountRecord>(`/parents/${id}`, payload, {
+      timeout: STUDENT_REQUEST_TIMEOUT_MS,
+    });
+    clearStudentsCache();
+    return data;
+  },
+
+  linkParent: async (
+    studentId: string,
+    payload: {
+      parentPhone: string;
+      parentFullName: string;
+      relationship?: 'FATHER' | 'MOTHER' | 'GUARDIAN';
+      parentPin?: string;
+    },
+  ) => {
     const { data } = await apiClient.post(`/students/profiles/${studentId}/parents`, payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });

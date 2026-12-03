@@ -1,7 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
-import { AttendanceStatus, EventType } from '@shared/enums';
+import { AttendanceStatus, EventType, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
   assertSectionAccess,
@@ -193,6 +193,9 @@ export class RecordsService {
   }
 
   async getSectionHistory(sectionId: string, monthInput: string | undefined, user: AuthUser) {
+    if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
+      throw new ForbiddenException('Parents and students may only view their own attendance records.');
+    }
     const section = await assertSectionAccess(this.prisma, user, sectionId);
     const { start, end } = getMonthRange(monthInput);
 

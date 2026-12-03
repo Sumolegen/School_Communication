@@ -17,14 +17,14 @@ export class HomeworkSharingController {
     return this.homeworkService.list(query, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('HOMEWORK_PUBLISH')
   @Post()
   create(@Body() dto: CreateHomeworkDto, @CurrentUser() user: AuthUser) {
     return this.homeworkService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('HOMEWORK_PUBLISH')
   @Patch(':id')
   update(
@@ -35,7 +35,7 @@ export class HomeworkSharingController {
     return this.homeworkService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('HOMEWORK_PUBLISH')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

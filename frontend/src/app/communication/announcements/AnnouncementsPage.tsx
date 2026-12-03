@@ -24,6 +24,9 @@ export const AnnouncementsPage: React.FC = () => {
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
 
+  const isAdmin = user?.role === 'PRINCIPAL' || user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const canPublish = (isAdmin || user?.role === 'VICE_PRINCIPAL') && hasPermission('ANNOUNCEMENT_PUBLISH');
+
   const [items, setItems] = useState<AnnouncementItem[]>([]);
   const [sections, setSections] = useState<ClassSection[]>([]);
   const [page, setPage] = useState(1);
@@ -37,15 +40,13 @@ export const AnnouncementsPage: React.FC = () => {
   const [body, setBody] = useState('');
   const [priority, setPriority] = useState<PriorityLevel>('NORMAL');
   const [targetScope, setTargetScope] = useState<TargetScope>(
-    user?.role === 'TEACHER' ? 'CLASS_SECTION' : 'ENTIRE_SCHOOL',
+    isAdmin ? 'ENTIRE_SCHOOL' : 'CLASS_SECTION',
   );
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
   const [attachment, setAttachment] = useState<FileMeta | null>(null);
 
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
-  const canPublish = isAdmin && hasPermission('ANNOUNCEMENT_PUBLISH');
-
-  const canModifyItem = (_item: AnnouncementItem) => canPublish;
+  const canModifyItem = (item: AnnouncementItem) =>
+    canPublish && (isAdmin || item.createdBy?.id === user?.id);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -78,7 +79,7 @@ export const AnnouncementsPage: React.FC = () => {
     setTitle('');
     setBody('');
     setPriority('NORMAL');
-    setTargetScope(user?.role === 'TEACHER' ? 'CLASS_SECTION' : 'ENTIRE_SCHOOL');
+    setTargetScope(isAdmin ? 'ENTIRE_SCHOOL' : 'CLASS_SECTION');
     setSelectedSectionIds([]);
     setAttachment(null);
     setModalOpen(true);
@@ -272,7 +273,7 @@ export const AnnouncementsPage: React.FC = () => {
             </FormField>
             <FormField label="Target Scope">
               <select className="select" value={targetScope} onChange={(e) => setTargetScope(e.target.value as TargetScope)}>
-                {user?.role !== 'TEACHER' && <option value="ENTIRE_SCHOOL">Entire School</option>}
+                {isAdmin && <option value="ENTIRE_SCHOOL">Entire School</option>}
                 <option value="CLASS_SECTION">Selected Classes</option>
               </select>
             </FormField>

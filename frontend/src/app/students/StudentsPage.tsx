@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, Wand2 } from 'lucide-react';
+import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -9,10 +10,11 @@ import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
-import { useAuth, useDebounce, useNotifications } from '@/hooks';
+import { isPrincipalOrAdmin } from '@/constants';
+import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
-import { ClassSection, SchoolClass, StudentRecord } from '@/types';
+import { ClassSection, SchoolClass, StudentRecord, StudentStatus } from '@/types';
 
 interface ParentDirectoryOption {
   id: string;
@@ -43,8 +45,14 @@ function getActiveParentLink(student: StudentRecord): ParentLinkEntry | null {
 
 export const StudentsPage: React.FC = () => {
   const { user } = useAuth();
+  const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+
+  const isPrincipal = isPrincipalOrAdmin(user?.role);
+  const canManageStudents =
+    hasPermission('STUDENT_MANAGE') &&
+    (isPrincipal || user?.role === 'VICE_PRINCIPAL' || user?.role === 'SECRETARY');
+  const canManageClasses = isPrincipal && hasPermission('CLASS_MANAGE');
 
   const initialStudentsRes = studentsService.getCachedStudents({ page: 1 });
   const initialClassesRes = studentsService.getCachedClasses();
@@ -54,15 +62,14 @@ export const StudentsPage: React.FC = () => {
       schoolClass: sec.schoolClass ?? { id: cls.id, name: cls.name, displayOrder: cls.displayOrder },
     })),
   );
-  const initialParentsRes = isAdmin ? studentsService.getCachedParents() ?? [] : [];
+  const initialParentsRes = canManageStudents ? studentsService.getCachedParents() ?? [] : [];
 
-  const [students, setStudents] = useState<StudentRecord[]>(
-    (initialStudentsRes?.items ?? []).filter((s) => s.isActive !== false),
-  );
+  const [students, setStudents] = useState<StudentRecord[]>(initialStudentsRes?.items ?? []);
   const [classes, setClasses] = useState<SchoolClass[]>(initialClassesRes ?? []);
   const [sections, setSections] = useState<ClassSection[]>(initialSectionsRes);
   const [registeredParents, setRegisteredParents] = useState<ParentDirectoryOption[]>(initialParentsRes);
   const [sectionFilter, setSectionFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'INACTIVE' | 'TRANSFERRED' | 'ALL'>('ACTIVE');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [page, setPage] = useState(1);
@@ -76,6 +83,7 @@ export const StudentsPage: React.FC = () => {
   const [editingStudent, setEditingStudent] = useState<StudentRecord | null>(null);
   const [deletingStudent, setDeletingStudent] = useState<StudentRecord | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [generatedParentCreds, setGeneratedParentCreds] = useState<{ phone: string; temporaryPin: string } | null>(null);
 
   const [editSecTargetId, setEditSecTargetId] = useState('');
   const [editSecClassName, setEditSecClassName] = useState('');
@@ -86,8 +94,13 @@ export const StudentsPage: React.FC = () => {
   const [fullName, setFullName] = useState('');
   const [sectionId, setSectionId] = useState(initialSectionsRes[0]?.id ?? '');
   const [rollNo, setRollNo] = useState('');
+  const [dateOfBirth, setDateOfBirth] = useState('');
+  const [gender, setGender] = useState('');
+  const [bloodGroup, setBloodGroup] = useState('');
+  const [address, setAddress] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [parentFullName, setParentFullName] = useState('');
+  const [parentRelationship, setParentRelationship] = useState<'FATHER' | 'MOTHER' | 'GUARDIAN'>('GUARDIAN');
   const [className, setClassName] = useState('');
   const [sectionName, setSectionName] = useState('A');
   const [selectedClassId, setSelectedClassId] = useState(initialClassesRes?.[0]?.id ?? '');
@@ -95,6 +108,11 @@ export const StudentsPage: React.FC = () => {
   const [editFullName, setEditFullName] = useState('');
   const [editSectionId, setEditSectionId] = useState('');
   const [editRollNo, setEditRollNo] = useState('');
+  const [editDateOfBirth, setEditDateOfBirth] = useState('');
+  const [editGender, setEditGender] = useState('');
+  const [editBloodGroup, setEditBloodGroup] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editStatus, setEditStatus] = useState<StudentStatus>('ACTIVE');
   const [editParentName, setEditParentName] = useState('');
   const [editParentPhone, setEditParentPhone] = useState('');
   const [editRelationship, setEditRelationship] = useState<'FATHER' | 'MOTHER' | 'GUARDIAN'>('GUARDIAN');
@@ -102,25 +120,27 @@ export const StudentsPage: React.FC = () => {
   const parentsLoadedRef = useRef(initialParentsRes.length > 0);
 
   const loadParentsLazy = useCallback(async () => {
-    if (!isAdmin || parentsLoadedRef.current) return;
+    if (!canManageStudents || parentsLoadedRef.current) return;
     try {
       const parentList = await studentsService.listParents();
       parentsLoadedRef.current = true;
       setRegisteredParents(parentList);
     } catch {
-      // Optional quick-pick parent list; ignore transient background errors
+      // Optional quick-pick parent list; ignore transient errors
     }
-  }, [isAdmin]);
+  }, [canManageStudents]);
 
   const loadClassesMetadata = useCallback(async (force = false) => {
     if (classesLoadedRef.current && !force) return;
     const clsRes = await studentsService.listClasses();
-    const derivedSections: ClassSection[] = clsRes.flatMap((cls) =>
-      (cls.sections ?? []).map((sec) => ({
-        ...sec,
-        schoolClass: sec.schoolClass ?? { id: cls.id, name: cls.name, displayOrder: cls.displayOrder },
-      })),
-    );
+    const derivedSections: ClassSection[] = clsRes
+      .filter((c) => c.isActive !== false)
+      .flatMap((cls) =>
+        (cls.sections ?? []).map((sec) => ({
+          ...sec,
+          schoolClass: sec.schoolClass ?? { id: cls.id, name: cls.name, displayOrder: cls.displayOrder },
+        })),
+      );
     classesLoadedRef.current = true;
     setClasses(clsRes);
     setSections(derivedSections);
@@ -132,41 +152,54 @@ export const StudentsPage: React.FC = () => {
     }
   }, []);
 
-  const loadData = useCallback(async (forceClasses = false) => {
-    const queryParams = {
-      page,
-      search: debouncedSearch || undefined,
-      sectionId: sectionFilter || undefined,
-    };
-    const cachedStudents = forceClasses ? null : studentsService.getCachedStudents(queryParams);
-    if (cachedStudents) {
-      setStudents(cachedStudents.items.filter((s) => s.isActive !== false));
-      setTotalPages(cachedStudents.meta.totalPages);
-      setLoading(false);
-    } else if (students.length === 0) {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const [stuRes] = await Promise.all([
-        studentsService.listStudents(queryParams),
-        loadClassesMetadata(forceClasses),
-      ]);
-      setStudents(stuRes.items.filter((s) => s.isActive !== false));
-      setTotalPages(stuRes.meta.totalPages);
-      void loadParentsLazy();
-    } catch (err) {
-      if (!cachedStudents && students.length === 0) {
-        setError(getApiErrorMessage(err));
+  const loadData = useCallback(
+    async (forceClasses = false) => {
+      const queryParams = {
+        page,
+        search: debouncedSearch || undefined,
+        sectionId: sectionFilter || undefined,
+        status: canManageStudents ? statusFilter : 'ACTIVE',
+      };
+      const cachedStudents = forceClasses ? null : studentsService.getCachedStudents(queryParams);
+      if (cachedStudents) {
+        setStudents(cachedStudents.items);
+        setTotalPages(cachedStudents.meta.totalPages);
+        setLoading(false);
+      } else if (students.length === 0) {
+        setLoading(true);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [page, debouncedSearch, sectionFilter, loadClassesMetadata, loadParentsLazy]);
+      setError(null);
+      try {
+        const [stuRes] = await Promise.all([
+          studentsService.listStudents(queryParams),
+          loadClassesMetadata(forceClasses),
+        ]);
+        setStudents(stuRes.items);
+        setTotalPages(stuRes.meta.totalPages);
+        void loadParentsLazy();
+      } catch (err) {
+        if (!cachedStudents && students.length === 0) {
+          setError(getApiErrorMessage(err));
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [page, debouncedSearch, sectionFilter, statusFilter, canManageStudents, loadClassesMetadata, loadParentsLazy],
+  );
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleAutoAdmissionNo = async () => {
+    try {
+      const next = await studentsService.getNextAdmissionNo();
+      setAdmissionNo(next);
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
 
   const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,19 +212,31 @@ export const StudentsPage: React.FC = () => {
     }
 
     try {
-      await studentsService.createStudent({
-        admissionNo,
+      const created = await studentsService.createStudent({
+        admissionNo: admissionNo.trim() || undefined,
         fullName,
         sectionId,
         rollNo: rollNo || undefined,
+        dateOfBirth: dateOfBirth || undefined,
+        gender: gender || undefined,
+        bloodGroup: bloodGroup || undefined,
+        address: address || undefined,
         guardianPhone: trimmedPhone,
         parentFullName: trimmedParentName,
+        parentRelationship,
       });
-      showToast('success', 'Student created and linked to parent.');
+      if (created.generatedParentCredentials) {
+        setGeneratedParentCreds(created.generatedParentCredentials);
+      }
+      showToast('success', `Student ${created.fullName} (${created.admissionNo}) created & linked to parent.`);
       setStudentModal(false);
       setAdmissionNo('');
       setFullName('');
       setRollNo('');
+      setDateOfBirth('');
+      setGender('');
+      setBloodGroup('');
+      setAddress('');
       setGuardianPhone('');
       setParentFullName('');
       parentsLoadedRef.current = false;
@@ -218,6 +263,11 @@ export const StudentsPage: React.FC = () => {
         fullName: editFullName.trim(),
         sectionId: editSectionId,
         rollNo: editRollNo.trim() || undefined,
+        dateOfBirth: editDateOfBirth || undefined,
+        gender: editGender || undefined,
+        bloodGroup: editBloodGroup || undefined,
+        address: editAddress || undefined,
+        status: editStatus,
         ...(trimmedParentPhone ? { guardianPhone: trimmedParentPhone } : {}),
       });
 
@@ -242,8 +292,8 @@ export const StudentsPage: React.FC = () => {
     if (!deletingStudent) return;
     setDeletingBusy(true);
     try {
-      await studentsService.updateStudent(deletingStudent.id, { isActive: false });
-      showToast('success', `Removed ${deletingStudent.fullName} from active students.`);
+      await studentsService.updateStudent(deletingStudent.id, { status: 'INACTIVE', isActive: false });
+      showToast('success', `Marked ${deletingStudent.fullName} as inactive.`);
       setDeletingStudent(null);
       await loadData();
     } catch (err) {
@@ -308,12 +358,7 @@ export const StudentsPage: React.FC = () => {
       setEditSectionModal(false);
       await loadData(true);
     } catch (err) {
-      const msg = getApiErrorMessage(err);
-      if (msg.includes('className should not exist')) {
-        showToast('error', 'Restart the backend server (Ctrl+C then npm start) to enable Class Name editing.');
-      } else {
-        showToast('error', msg);
-      }
+      showToast('error', getApiErrorMessage(err));
     } finally {
       setSavingSection(false);
     }
@@ -323,31 +368,56 @@ export const StudentsPage: React.FC = () => {
     <div>
       <PageHeader
         title="Students & Classes"
-        subtitle="Student directory, admission numbers, sections, and parent relationships"
+        subtitle="Student directory, admission numbers, sections, status & parent relationships"
         actions={
-          isAdmin && (
-            <>
-              {sections.length > 0 && (
-                <Button variant="outline" onClick={() => openEditSectionModal()}>
-                  <Pencil size={15} /> Edit Section
-                </Button>
-              )}
+          <>
+            {canManageClasses && sections.length > 0 && (
+              <Button variant="outline" onClick={() => openEditSectionModal()}>
+                <Pencil size={15} /> Edit Section
+              </Button>
+            )}
+            {canManageClasses && (
               <Button variant="outline" onClick={() => setClassModal(true)}>
                 <Plus size={16} /> Add Class / Section
               </Button>
+            )}
+            {canManageStudents && (
               <Button
                 variant="accent"
                 onClick={() => {
                   setStudentModal(true);
+                  void handleAutoAdmissionNo();
                   void loadParentsLazy();
                 }}
               >
                 <Plus size={16} /> Add Student
               </Button>
-            </>
-          )
+            )}
+          </>
         }
       />
+
+      {generatedParentCreds && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            borderLeft: '4px solid var(--brand-accent)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <div>
+            <strong>New Parent Login Generated:</strong> Mobile <code>{generatedParentCreds.phone}</code> • Temporary PIN{' '}
+            <code>{generatedParentCreds.temporaryPin}</code>
+          </div>
+          <Button size="sm" variant="outline" onClick={() => setGeneratedParentCreds(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
         <div style={{ flex: '1 1 240px', position: 'relative' }}>
@@ -363,7 +433,7 @@ export const StudentsPage: React.FC = () => {
             }}
           />
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <select
             className="select"
             style={{ width: 'auto', minWidth: 200 }}
@@ -373,14 +443,30 @@ export const StudentsPage: React.FC = () => {
               setSectionFilter(e.target.value);
             }}
           >
-            <option value="">All Assigned Sections</option>
+            <option value="">All Authorized Sections</option>
             {sections.map((sec) => (
               <option key={sec.id} value={sec.id}>
                 {sec.schoolClass?.name} - {sec.name}
               </option>
             ))}
           </select>
-          {isAdmin && sectionFilter && (
+          {canManageStudents && (
+            <select
+              className="select"
+              style={{ width: 'auto', minWidth: 150 }}
+              value={statusFilter}
+              onChange={(e) => {
+                setPage(1);
+                setStatusFilter(e.target.value as 'ACTIVE' | 'INACTIVE' | 'TRANSFERRED' | 'ALL');
+              }}
+            >
+              <option value="ACTIVE">Active Students</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="TRANSFERRED">Transferred</option>
+              <option value="ALL">All Statuses</option>
+            </select>
+          )}
+          {canManageClasses && sectionFilter && (
             <Button
               type="button"
               variant="outline"
@@ -425,7 +511,19 @@ export const StudentsPage: React.FC = () => {
                 header: 'Parent Contact',
                 render: (s) => getActiveParentLink(s)?.parentUser.phone || s.guardianPhone || '—',
               },
-              ...(isAdmin
+              {
+                key: 'status',
+                header: 'Status',
+                render: (s) => {
+                  const st = s.status ?? (s.isActive ? 'ACTIVE' : 'INACTIVE');
+                  return (
+                    <Badge variant={st === 'ACTIVE' ? 'primary' : st === 'TRANSFERRED' ? 'accent' : 'danger'}>
+                      {st}
+                    </Badge>
+                  );
+                },
+              },
+              ...(canManageStudents
                 ? [
                     {
                       key: 'actions',
@@ -446,6 +544,11 @@ export const StudentsPage: React.FC = () => {
                               setEditFullName(s.fullName);
                               setEditSectionId(s.sectionId);
                               setEditRollNo(s.rollNo ?? '');
+                              setEditDateOfBirth(s.dateOfBirth ? String(s.dateOfBirth).slice(0, 10) : '');
+                              setEditGender(s.gender ?? '');
+                              setEditBloodGroup(s.bloodGroup ?? '');
+                              setEditAddress(s.address ?? '');
+                              setEditStatus(s.status ?? (s.isActive ? 'ACTIVE' : 'INACTIVE'));
                               setEditParentName(existingParent?.fullName ?? '');
                               setEditParentPhone(existingParent?.phone ?? s.guardianPhone ?? '');
                               setEditRelationship(
@@ -460,7 +563,7 @@ export const StudentsPage: React.FC = () => {
                             size="sm"
                             variant="danger"
                             style={{ padding: '6px 9px' }}
-                            title="Delete student"
+                            title="Deactivate student"
                             aria-label={`Delete ${s.fullName}`}
                             onClick={() => setDeletingStudent(s)}
                           >
@@ -480,27 +583,53 @@ export const StudentsPage: React.FC = () => {
       <Modal open={studentModal} title="Add Student & Link Parent" onClose={() => setStudentModal(false)}>
         <form onSubmit={handleCreateStudent}>
           <div className="grid-2">
-            <FormField label="Admission Number" required>
-              <input className="input" value={admissionNo} onChange={(e) => setAdmissionNo(e.target.value)} required />
+            <FormField label="Admission Number (auto-generated if blank)">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="input" value={admissionNo} onChange={(e) => setAdmissionNo(e.target.value)} />
+                <Button type="button" size="sm" variant="outline" title="Generate next ID" onClick={handleAutoAdmissionNo}>
+                  <Wand2 size={14} />
+                </Button>
+              </div>
             </FormField>
             <FormField label="Roll Number">
               <input className="input" value={rollNo} onChange={(e) => setRollNo(e.target.value)} />
             </FormField>
           </div>
-          <FormField label="Student Full Name" required>
-            <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
-          </FormField>
-          <FormField label="Class & Section" required>
-            <select className="select" value={sectionId} onChange={(e) => setSectionId(e.target.value)} required>
-              {sections.map((sec) => (
-                <option key={sec.id} value={sec.id}>
-                  {sec.schoolClass?.name} - {sec.name}
-                </option>
-              ))}
-            </select>
+          <div className="grid-2">
+            <FormField label="Student Full Name" required>
+              <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+            </FormField>
+            <FormField label="Class & Section" required>
+              <select className="select" value={sectionId} onChange={(e) => setSectionId(e.target.value)} required>
+                {sections.map((sec) => (
+                  <option key={sec.id} value={sec.id}>
+                    {sec.schoolClass?.name} - {sec.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+          <div className="grid-3">
+            <FormField label="Date of Birth">
+              <input className="input" type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} />
+            </FormField>
+            <FormField label="Gender">
+              <select className="select" value={gender} onChange={(e) => setGender(e.target.value)}>
+                <option value="">-- Select --</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </FormField>
+            <FormField label="Blood Group">
+              <input className="input" placeholder="e.g. O+" value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)} />
+            </FormField>
+          </div>
+          <FormField label="Residential Address">
+            <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} />
           </FormField>
           {registeredParents.length > 0 && (
-            <FormField label="Quick Pick Existing Parent (optional)" hint="Select an already-registered parent or enter new details below">
+            <FormField label="Quick Pick Existing Parent (optional)" hint="Link a sibling to an existing parent account">
               <select
                 className="select"
                 value=""
@@ -521,12 +650,23 @@ export const StudentsPage: React.FC = () => {
               </select>
             </FormField>
           )}
-          <div className="grid-2">
+          <div className="grid-3">
             <FormField label="Parent Full Name" required>
               <input className="input" value={parentFullName} onChange={(e) => setParentFullName(e.target.value)} required />
             </FormField>
-            <FormField label="Parent Registered Mobile" required hint="10-to-15 digits (default login PIN: 1234)">
+            <FormField label="Parent Mobile Number" required>
               <input className="input" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} required />
+            </FormField>
+            <FormField label="Relationship">
+              <select
+                className="select"
+                value={parentRelationship}
+                onChange={(e) => setParentRelationship(e.target.value as 'FATHER' | 'MOTHER' | 'GUARDIAN')}
+              >
+                <option value="FATHER">Father</option>
+                <option value="MOTHER">Mother</option>
+                <option value="GUARDIAN">Guardian</option>
+              </select>
             </FormField>
           </div>
           <Button type="submit" variant="accent">
@@ -549,14 +689,46 @@ export const StudentsPage: React.FC = () => {
               <input className="input" value={editRollNo} onChange={(e) => setEditRollNo(e.target.value)} />
             </FormField>
           </div>
-          <FormField label="Class & Section" required>
-            <select className="select" value={editSectionId} onChange={(e) => setEditSectionId(e.target.value)} required>
-              {sections.map((sec) => (
-                <option key={sec.id} value={sec.id}>
-                  {sec.schoolClass?.name} - {sec.name}
-                </option>
-              ))}
-            </select>
+          <div className="grid-2">
+            <FormField label="Class & Section" required>
+              <select className="select" value={editSectionId} onChange={(e) => setEditSectionId(e.target.value)} required>
+                {sections.map((sec) => (
+                  <option key={sec.id} value={sec.id}>
+                    {sec.schoolClass?.name} - {sec.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Student Status" required>
+              <select
+                className="select"
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as StudentStatus)}
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="INACTIVE">INACTIVE</option>
+                <option value="TRANSFERRED">TRANSFERRED</option>
+              </select>
+            </FormField>
+          </div>
+          <div className="grid-3">
+            <FormField label="Date of Birth">
+              <input className="input" type="date" value={editDateOfBirth} onChange={(e) => setEditDateOfBirth(e.target.value)} />
+            </FormField>
+            <FormField label="Gender">
+              <select className="select" value={editGender} onChange={(e) => setEditGender(e.target.value)}>
+                <option value="">-- Select --</option>
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </FormField>
+            <FormField label="Blood Group">
+              <input className="input" value={editBloodGroup} onChange={(e) => setEditBloodGroup(e.target.value)} />
+            </FormField>
+          </div>
+          <FormField label="Address">
+            <input className="input" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
           </FormField>
           {registeredParents.length > 0 && (
             <FormField label="Select Existing Registered Parent (optional)">
@@ -607,9 +779,9 @@ export const StudentsPage: React.FC = () => {
 
       <ConfirmDialog
         open={Boolean(deletingStudent)}
-        title="Delete Student"
-        message={`Are you sure you want to remove ${deletingStudent?.fullName ?? 'this student'} (${deletingStudent?.admissionNo ?? ''}) from active students?`}
-        confirmLabel="Delete"
+        title="Deactivate Student"
+        message={`Mark ${deletingStudent?.fullName ?? 'this student'} (${deletingStudent?.admissionNo ?? ''}) as inactive? Academic and attendance records are preserved.`}
+        confirmLabel="Deactivate"
         busy={deletingBusy}
         onConfirm={handleDeleteStudent}
         onCancel={() => setDeletingStudent(null)}
@@ -628,7 +800,7 @@ export const StudentsPage: React.FC = () => {
             </select>
           </FormField>
           <FormField label="Or New Class Name" hint="Leave empty if adding section to an existing class">
-            <input className="input" value={className} onChange={(e) => setClassName(e.target.value)} placeholder="e.g. Grade 6" />
+            <input className="input" value={className} onChange={(e) => setClassName(e.target.value)} placeholder="e.g. Class 12" />
           </FormField>
           <FormField label="Section Name" required>
             <input className="input" value={sectionName} onChange={(e) => setSectionName(e.target.value)} required />
@@ -669,7 +841,6 @@ export const StudentsPage: React.FC = () => {
                 className="input"
                 value={editSecClassName}
                 onChange={(e) => setEditSecClassName(e.target.value)}
-                placeholder="e.g. Grade 6"
                 required
               />
             </FormField>
@@ -678,7 +849,6 @@ export const StudentsPage: React.FC = () => {
                 className="input"
                 value={editSecName}
                 onChange={(e) => setEditSecName(e.target.value)}
-                placeholder="e.g. A"
                 required
               />
             </FormField>

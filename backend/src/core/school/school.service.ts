@@ -133,7 +133,10 @@ export class SchoolService {
     }
 
     const adminHash = dto.adminPassword ? await hashSecret(dto.adminPassword) : await hashSecret('Admin@123');
-    const schoolAdminRole = await this.prisma.role.findUnique({ where: { code: RoleCode.SCHOOL_ADMIN } });
+    const principalRole = await this.prisma.role.findFirst({
+      where: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } },
+      orderBy: { code: 'asc' },
+    });
 
     return this.prisma.$transaction(async (tx) => {
       const school = await tx.school.create({
@@ -175,15 +178,25 @@ export class SchoolService {
         data: defaultScales.map((s) => ({ schoolId: school.id, ...s })),
       });
 
-      if (dto.adminPhone && schoolAdminRole) {
-        await tx.user.create({
+      if (dto.adminPhone && principalRole) {
+        const createdUser = await tx.user.create({
           data: {
             schoolId: school.id,
-            roleId: schoolAdminRole.id,
+            roleId: principalRole.id,
             phone: dto.adminPhone.trim(),
-            fullName: dto.adminFullName?.trim() || `${school.name} Admin`,
+            fullName: dto.adminFullName?.trim() || `${school.name} Principal`,
             pinOrPasswordHash: adminHash,
             isPreRegistered: true,
+            isActive: true,
+          },
+        });
+        await tx.staffProfile.create({
+          data: {
+            schoolId: school.id,
+            userId: createdUser.id,
+            employeeCode: 'PRIN-001',
+            designation: 'Principal',
+            isTeacher: false,
             isActive: true,
           },
         });

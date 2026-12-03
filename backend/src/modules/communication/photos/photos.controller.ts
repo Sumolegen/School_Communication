@@ -17,14 +17,14 @@ export class PhotosController {
     return this.photosService.listAlbums(user, sectionId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('PHOTO_UPLOAD')
   @Post()
   createAlbum(@Body() dto: CreatePhotoAlbumDto, @CurrentUser() user: AuthUser) {
     return this.photosService.createAlbum(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('PHOTO_UPLOAD')
   @Patch(':id')
   updateAlbum(
@@ -35,7 +35,7 @@ export class PhotosController {
     return this.photosService.updateAlbum(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('PHOTO_UPLOAD')
   @Post(':id/photos')
   addPhotos(
@@ -46,7 +46,7 @@ export class PhotosController {
     return this.photosService.addPhotos(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('PHOTO_UPLOAD')
   @Delete(':id')
   removeAlbum(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

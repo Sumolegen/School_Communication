@@ -18,10 +18,15 @@ export class DashboardController {
   @AllowCrossTenant()
   @Get()
   getRoleDashboard(@CurrentUser() user: AuthUser, @Query('studentId') studentId?: string) {
-    if (user.role === RoleCode.SUPER_ADMIN || user.role === RoleCode.SCHOOL_ADMIN) {
+    if (
+      user.role === RoleCode.SUPER_ADMIN ||
+      user.role === RoleCode.PRINCIPAL ||
+      user.role === RoleCode.SCHOOL_ADMIN ||
+      user.role === RoleCode.VICE_PRINCIPAL
+    ) {
       return this.adminDashboard.getSummary(user);
     }
-    if (user.role === RoleCode.TEACHER) {
+    if (user.role === RoleCode.TEACHER || user.role === RoleCode.SECRETARY) {
       return this.staffDashboard.getSummary(user);
     }
     return this.studentDashboard.getSummary(user, studentId);

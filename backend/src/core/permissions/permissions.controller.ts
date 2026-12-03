@@ -11,19 +11,19 @@ import { PermissionsService } from './permissions.service';
 export class PermissionsController {
   constructor(private readonly permissionsService: PermissionsService) {}
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @Get()
   findAllCatalog() {
     return this.permissionsService.findAllCatalog();
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @Get('school-overrides')
   getSchoolOverrides(@CurrentUser() user: AuthUser, @Query('schoolId') schoolId?: string) {
     return this.permissionsService.getSchoolOverrides(user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('PERMISSION_MANAGE')
   @Put('school-overrides')
   upsertOverride(

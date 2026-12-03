@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
+  Activity,
   AlertTriangle,
   Award,
   BarChart3,
@@ -10,13 +11,16 @@ import {
   CheckSquare,
   Clock,
   FileText,
+  FolderKanban,
   GraduationCap,
   Home,
   Image,
   Megaphone,
   MessageSquare,
+  ShieldCheck,
   Sparkles,
   UserCheck,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { ROUTES } from '@/constants';
@@ -34,6 +38,46 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ label: 'Dashboard', to: ROUTES.DASHBOARD, icon: <Home size={18} /> }],
   },
   {
+    heading: 'Administration & Directory',
+    items: [
+      {
+        label: 'Classes & Promotion',
+        to: ROUTES.CLASSES,
+        icon: <FolderKanban size={18} />,
+        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+      },
+      {
+        label: 'Students',
+        to: ROUTES.STUDENTS,
+        icon: <Users size={18} />,
+        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'TEACHER'],
+      },
+      {
+        label: 'Parent Accounts',
+        to: ROUTES.PARENTS,
+        icon: <UserPlus size={18} />,
+        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+      },
+      {
+        label: 'Staff & Hierarchy',
+        to: ROUTES.STAFF,
+        icon: <UserCheck size={18} />,
+      },
+      {
+        label: 'Activity Audit Logs',
+        to: ROUTES.AUDIT_LOGS,
+        icon: <Activity size={18} />,
+        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL'],
+      },
+      {
+        label: 'Roles & Permissions',
+        to: ROUTES.ROLES_PERMISSIONS,
+        icon: <ShieldCheck size={18} />,
+        roles: ['PRINCIPAL', 'SCHOOL_ADMIN'],
+      },
+    ],
+  },
+  {
     heading: 'Communication',
     items: [
       { label: 'Announcements', to: ROUTES.ANNOUNCEMENTS, icon: <Megaphone size={18} /> },
@@ -44,7 +88,12 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Circulars', to: ROUTES.CIRCULARS, icon: <FileText size={18} /> },
       { label: 'Photo Gallery', to: ROUTES.PHOTOS, icon: <Image size={18} /> },
       { label: 'Notifications', to: ROUTES.NOTIFICATIONS, icon: <Bell size={18} /> },
-      { label: 'Parent Messages', to: ROUTES.PARENT_COMMUNICATION, icon: <MessageSquare size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER', 'PARENT'] },
+      {
+        label: 'Parent Messages',
+        to: ROUTES.PARENT_COMMUNICATION,
+        icon: <MessageSquare size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'TEACHER', 'PARENT'],
+      },
     ],
   },
   {
@@ -61,20 +110,48 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Academic Updates', to: ROUTES.ACADEMIC_UPDATES, icon: <GraduationCap size={18} /> },
       { label: 'Report Cards', to: ROUTES.REPORT_CARDS, icon: <FileText size={18} /> },
       { label: 'Term Progress', to: ROUTES.PERFORMANCE, icon: <BarChart3 size={18} /> },
-      { label: 'Subjects', to: ROUTES.SUBJECTS, icon: <BookOpen size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER'] },
-      { label: 'Exams & Terms', to: ROUTES.EXAMS, icon: <Calendar size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER'] },
-      { label: 'Assessments', to: ROUTES.ASSESSMENTS, icon: <CheckSquare size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER'] },
-      { label: 'Grade Scales', to: ROUTES.GRADES, icon: <Award size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN'] },
+      {
+        label: 'Subjects',
+        to: ROUTES.SUBJECTS,
+        icon: <BookOpen size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'TEACHER'],
+      },
+      {
+        label: 'Exams & Terms',
+        to: ROUTES.EXAMS,
+        icon: <Calendar size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'TEACHER'],
+      },
+      {
+        label: 'Assessments',
+        to: ROUTES.ASSESSMENTS,
+        icon: <CheckSquare size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'TEACHER'],
+      },
+      {
+        label: 'Grade Scales',
+        to: ROUTES.GRADES,
+        icon: <Award size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN'],
+      },
     ],
   },
   {
-    heading: 'Analytics & Directories',
+    heading: 'Analytics',
     items: [
       { label: 'Student Analytics', to: ROUTES.ANALYTICS_STUDENT, icon: <BarChart3 size={18} /> },
+<<<<<<< HEAD
       { label: 'Class Analytics', to: ROUTES.ANALYTICS_CLASS, icon: <BarChart3 size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER'] },
+=======
+      { label: 'Subject Analytics', to: ROUTES.ANALYTICS_SUBJECT, icon: <BarChart3 size={18} /> },
+      {
+        label: 'Class Analytics',
+        to: ROUTES.ANALYTICS_CLASS,
+        icon: <BarChart3 size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'TEACHER'],
+      },
+>>>>>>> origin/sumathi
       { label: 'Attendance Analytics', to: ROUTES.ANALYTICS_ATTENDANCE, icon: <BarChart3 size={18} /> },
-      { label: 'Students', to: ROUTES.STUDENTS, icon: <Users size={18} /> },
-      { label: 'Staff Directory', to: ROUTES.STAFF, icon: <UserCheck size={18} /> },
     ],
   },
 ];

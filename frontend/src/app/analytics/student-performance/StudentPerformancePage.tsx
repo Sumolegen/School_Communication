@@ -12,7 +12,13 @@ import { StudentAnalyticsResponse, StudentRecord } from '@/types';
 
 export const StudentPerformancePage: React.FC = () => {
   const { user, activeStudent } = useAuth();
-  const isStaffOrAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'TEACHER' || user?.role === 'SUPER_ADMIN';
+  const isStaffOrAdmin =
+    user?.role === 'PRINCIPAL' ||
+    user?.role === 'SCHOOL_ADMIN' ||
+    user?.role === 'VICE_PRINCIPAL' ||
+    user?.role === 'SECRETARY' ||
+    user?.role === 'TEACHER' ||
+    user?.role === 'SUPER_ADMIN';
 
   const initialStudentsCache = isStaffOrAdmin ? studentsService.getCachedStudents({ limit: 100 }) : null;
   const initialStudentList = (initialStudentsCache?.items ?? []).filter((s) => s.isActive !== false);

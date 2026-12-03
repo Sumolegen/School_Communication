@@ -4,8 +4,11 @@ import { CoreNotificationsService } from '@core/notifications/notifications.serv
 import { AnnouncementKind, NotificationCategory, PriorityLevel, RoleCode, TargetScope } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
+  assertSectionAccess,
+  assertStudentAccess,
   buildPaginatedResult,
   getStudentOrParentSectionIds,
+  isFullSchoolAdmin,
   normalizePagination,
   resolveEffectiveSchoolId,
 } from '@shared/utils';
@@ -54,7 +57,11 @@ export class AnnouncementsService {
           targets: { some: { studentId: { in: targetStudentIds.length ? targetStudentIds : ['__none__'] } } },
         },
       ];
-    } else if (user.role === RoleCode.TEACHER) {
+    } else if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       where.OR = [
         { createdById: user.userId },
         { targetScope: TargetScope.ENTIRE_SCHOOL },
@@ -105,21 +112,21 @@ export class AnnouncementsService {
 
     if (
       kind === AnnouncementKind.ANNOUNCEMENT &&
-      user.role !== RoleCode.SCHOOL_ADMIN &&
-      user.role !== RoleCode.SUPER_ADMIN
+      !isFullSchoolAdmin(user) &&
+      user.role !== RoleCode.VICE_PRINCIPAL
     ) {
-      throw new ForbiddenException('Only administrators are allowed to publish announcements.');
+      throw new ForbiddenException('Only Principal or Vice Principal administrators can publish announcements.');
     }
 
-    if (user.role === RoleCode.TEACHER) {
+    if (user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) {
       if (scope === TargetScope.ENTIRE_SCHOOL) {
-        throw new ForbiddenException('Teachers can target assigned class sections or students, not entire school.');
+        throw new ForbiddenException('You can target your authorized class sections or students, not the entire school.');
       }
       if (scope === TargetScope.CLASS_SECTION && dto.sectionIds?.length) {
-        const unauthorized = dto.sectionIds.some((id) => !user.assignedSectionIds.includes(id));
-        if (unauthorized) {
-          throw new ForbiddenException('You can only target your assigned class sections.');
-        }
+        await Promise.all(dto.sectionIds.map((secId) => assertSectionAccess(this.prisma, user, secId)));
+      }
+      if (scope === TargetScope.INDIVIDUAL_STUDENTS && dto.studentIds?.length) {
+        await Promise.all(dto.studentIds.map((stuId) => assertStudentAccess(this.prisma, user, stuId)));
       }
     }
 
@@ -204,26 +211,26 @@ export class AnnouncementsService {
 
     if (
       existing.kind === AnnouncementKind.ANNOUNCEMENT &&
-      user.role !== RoleCode.SCHOOL_ADMIN &&
-      user.role !== RoleCode.SUPER_ADMIN
+      !isFullSchoolAdmin(user) &&
+      user.role !== RoleCode.VICE_PRINCIPAL
     ) {
       throw new ForbiddenException('Only administrators are allowed to edit announcements.');
     }
 
-    if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
-      throw new ForbiddenException('Teachers may only edit announcements they created.');
+    if ((user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) && existing.createdById !== user.userId) {
+      throw new ForbiddenException('You may only edit announcements you created.');
     }
 
     const nextScope = dto.targetScope ?? (existing.targetScope as TargetScope);
-    if (user.role === RoleCode.TEACHER) {
+    if (user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) {
       if (nextScope === TargetScope.ENTIRE_SCHOOL) {
-        throw new ForbiddenException('Teachers can target assigned class sections or students, not entire school.');
+        throw new ForbiddenException('You can target authorized class sections or students, not the entire school.');
       }
       if (nextScope === TargetScope.CLASS_SECTION && dto.sectionIds?.length) {
-        const unauthorized = dto.sectionIds.some((secId) => !user.assignedSectionIds.includes(secId));
-        if (unauthorized) {
-          throw new ForbiddenException('You can only target your assigned class sections.');
-        }
+        await Promise.all(dto.sectionIds.map((secId) => assertSectionAccess(this.prisma, user, secId)));
+      }
+      if (nextScope === TargetScope.INDIVIDUAL_STUDENTS && dto.studentIds?.length) {
+        await Promise.all(dto.studentIds.map((stuId) => assertStudentAccess(this.prisma, user, stuId)));
       }
     }
 
@@ -284,13 +291,13 @@ export class AnnouncementsService {
     if (!existing) throw new NotFoundException('Announcement not found.');
     if (
       existing.kind === AnnouncementKind.ANNOUNCEMENT &&
-      user.role !== RoleCode.SCHOOL_ADMIN &&
-      user.role !== RoleCode.SUPER_ADMIN
+      !isFullSchoolAdmin(user) &&
+      user.role !== RoleCode.VICE_PRINCIPAL
     ) {
       throw new ForbiddenException('Only administrators are allowed to delete announcements.');
     }
-    if (user.role === RoleCode.TEACHER && existing.createdById !== user.userId) {
-      throw new ForbiddenException('Teachers may only delete announcements they created.');
+    if ((user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) && existing.createdById !== user.userId) {
+      throw new ForbiddenException('You may only delete announcements you created.');
     }
     await this.prisma.announcement.delete({ where: { id } });
     return { deleted: true, id };

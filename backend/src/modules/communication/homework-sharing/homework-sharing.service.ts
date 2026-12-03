@@ -52,7 +52,11 @@ export class HomeworkSharingService {
     } else if (sectionId) {
       await assertSectionAccess(this.prisma, user, sectionId);
       where.sectionId = sectionId;
-    } else if (user.role === RoleCode.TEACHER) {
+    } else if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       if (user.assignedSectionIds.length === 0) {
         return buildPaginatedResult([], 0, page, limit);
       }

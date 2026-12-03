@@ -74,7 +74,12 @@ export const MarksPage: React.FC = () => {
   const { user, activeStudent } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isAdmin =
+    user?.role === 'PRINCIPAL' ||
+    user?.role === 'SCHOOL_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'VICE_PRINCIPAL' ||
+    user?.role === 'SECRETARY';
   // Admins have read-only access to marks and grades; only Teachers enter marks
   const canEnter = !isAdmin && hasPermission('MARKS_ENTER');
 

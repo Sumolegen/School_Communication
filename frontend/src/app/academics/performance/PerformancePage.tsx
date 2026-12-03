@@ -13,7 +13,12 @@ import { ClassSection, StudentRecord } from '@/types';
 
 export const PerformancePage: React.FC = () => {
   const { user, activeStudent } = useAuth();
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isAdmin =
+    user?.role === 'PRINCIPAL' ||
+    user?.role === 'SCHOOL_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'VICE_PRINCIPAL' ||
+    user?.role === 'SECRETARY';
   const isStaffOrAdmin = isAdmin || user?.role === 'TEACHER';
 
   const [sections, setSections] = useState<ClassSection[]>([]);

@@ -9,10 +9,19 @@ datasource db {
 
 enum RoleCode {
   SUPER_ADMIN
+  PRINCIPAL
   SCHOOL_ADMIN
+  VICE_PRINCIPAL
+  SECRETARY
   TEACHER
   PARENT
   STUDENT
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+  TRANSFERRED
 }
 
 enum SubscriptionStatus {
@@ -148,6 +157,8 @@ model School {
   examMarks                 ExamMark[]
   academicUpdates           AcademicUpdate[]
   otpVerifications          OtpVerification[]
+  secretaryClassAssignments SecretaryClassAssignment[]
+  auditLogs                 AuditLog[]
 
   @@map("schools")
 }
@@ -275,6 +286,7 @@ model User {
   receivedMessages      Message[]          @relation("ReceivedMessages")
   markedAttendance      AttendanceRecord[]
   enteredExamMarks      ExamMark[]
+  auditLogs             AuditLog[]         @relation("ActorAuditLogs")
 
   @@unique([schoolId, phone])
   @@index([schoolId, roleId])
@@ -343,14 +355,18 @@ model SchoolClass {
   schoolId     String   @map("school_id")
   name         String
   displayOrder Int      @default(0) @map("display_order")
+  isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  school   School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  sections Section[]
+  school               School                     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  sections             Section[]
+  secretaryAssignments SecretaryClassAssignment[]
+  auditLogs            AuditLog[]
 
   @@unique([schoolId, name])
   @@index([schoolId, displayOrder])
+  @@index([schoolId, isActive])
   @@map("school_classes")
 }
 
@@ -397,9 +413,10 @@ model StudentProfile {
   rollNo         String?   @map("roll_no")
   sectionId      String    @map("section_id")
   academicYearId String    @map("academic_year_id")
-  guardianPhone  String?   @map("guardian_phone")
+  guardianPhone  String?       @map("guardian_phone")
   address        String?
-  isActive       Boolean   @default(true) @map("is_active")
+  status         StudentStatus @default(ACTIVE)
+  isActive       Boolean       @default(true) @map("is_active")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -450,20 +467,25 @@ model StaffProfile {
   qualification String?
   isTeacher     Boolean  @default(true) @map("is_teacher")
   isActive      Boolean  @default(true) @map("is_active")
+  reportsToId   String?  @map("reports_to_id")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
-  school               School            @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  user                 User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  classTeacherSections Section[]         @relation("ClassTeacherSections")
-  staffAssignments     StaffAssignment[]
-  homeworks            Homework[]
-  classUpdates         ClassUpdate[]
-  timetableEntries     TimetableEntry[]
-  academicUpdates      AcademicUpdate[]
+  school                    School                     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user                      User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportsTo                 StaffProfile?              @relation("StaffHierarchy", fields: [reportsToId], references: [id], onDelete: SetNull)
+  subordinates              StaffProfile[]             @relation("StaffHierarchy")
+  classTeacherSections      Section[]                  @relation("ClassTeacherSections")
+  staffAssignments          StaffAssignment[]
+  secretaryClassAssignments SecretaryClassAssignment[]
+  homeworks                 Homework[]
+  classUpdates              ClassUpdate[]
+  timetableEntries          TimetableEntry[]
+  academicUpdates           AcademicUpdate[]
 
   @@unique([schoolId, employeeCode])
   @@index([schoolId, isTeacher])
+  @@index([schoolId, reportsToId])
   @@map("staff_profiles")
 }
 
@@ -508,6 +530,24 @@ model StaffAssignment {
   @@index([schoolId, staffId])
   @@index([schoolId, sectionId])
   @@map("staff_assignments")
+}
+
+model SecretaryClassAssignment {
+  id        String   @id @default(uuid())
+  schoolId  String   @map("school_id")
+  staffId   String   @map("staff_id")
+  classId   String   @map("class_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  school      School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  staff       StaffProfile @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  schoolClass SchoolClass  @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  @@unique([staffId, classId])
+  @@unique([schoolId, classId])
+  @@index([schoolId, staffId])
+  @@map("secretary_class_assignments")
 }
 
 model Announcement {
@@ -934,4 +974,29 @@ model AcademicUpdate {
 
   @@index([schoolId, studentId, createdAt])
   @@map("academic_updates")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  schoolId    String?  @map("school_id")
+  actorUserId String   @map("actor_user_id")
+  actorRole   RoleCode @map("actor_role")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    String?  @map("entity_id")
+  classId     String?  @map("class_id")
+  sectionId   String?  @map("section_id")
+  description String
+  metadata    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  school      School?      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  actorUser   User         @relation("ActorAuditLogs", fields: [actorUserId], references: [id], onDelete: Cascade)
+  schoolClass SchoolClass? @relation(fields: [classId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, createdAt])
+  @@index([schoolId, actorUserId, createdAt])
+  @@index([schoolId, entityType, createdAt])
+  @@index([schoolId, classId])
+  @@map("audit_logs")
 }

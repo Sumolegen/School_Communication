@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { RoleGuard } from '@/components/navigation/RoleGuard';
-import { ROUTES } from '@/constants';
+import { ADMIN_ROLES, MANAGEMENT_ROLES, ROUTES, STAFF_OR_ADMIN_ROLES } from '@/constants';
 import { AcademicsProvider } from '@/state/academics/AcademicsContext';
 import { AttendanceProvider } from '@/state/attendance/AttendanceContext';
 import { AuthProvider } from '@/state/auth/AuthContext';
@@ -22,6 +22,8 @@ import { AttendancePerformancePage } from './app/analytics/attendance-performanc
 import { ClassPerformancePage } from './app/analytics/class-performance/ClassPerformancePage';
 import { StudentPerformancePage } from './app/analytics/student-performance/StudentPerformancePage';
 import { AttendancePage } from './app/attendance/AttendancePage';
+import { AuditLogsPage } from './app/audit-logs/AuditLogsPage';
+import { ClassesPage } from './app/classes/ClassesPage';
 import { AlertsPage } from './app/communication/alerts/AlertsPage';
 import { AnnouncementsPage } from './app/communication/announcements/AnnouncementsPage';
 import { CircularsPage } from './app/communication/circulars/CircularsPage';
@@ -33,8 +35,10 @@ import { ParentCommunicationPage } from './app/communication/parent-communicatio
 import { PhotosPage } from './app/communication/photos/PhotosPage';
 import { DashboardPage } from './app/dashboard/DashboardPage';
 import { LoginPage } from './app/login/LoginPage';
-import { SignUpPage } from './app/signup/SignUpPage';
+import { ParentsPage } from './app/parents/ParentsPage';
 import { ProfilePage } from './app/profile/ProfilePage';
+import { RolesPermissionsPage } from './app/roles-permissions/RolesPermissionsPage';
+import { SignUpPage } from './app/signup/SignUpPage';
 import { StaffPage } from './app/staff/StaffPage';
 import { StudentsPage } from './app/students/StudentsPage';
 import { TimetablePage } from './app/timetable/TimetablePage';
@@ -57,6 +61,38 @@ export const App: React.FC = () => (
                   }
                 >
                   <Route path={ROUTES.DASHBOARD} element={<DashboardPage />} />
+                  <Route
+                    path={ROUTES.CLASSES}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <ClassesPage />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.PARENTS}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <ParentsPage />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.AUDIT_LOGS}
+                    element={
+                      <RoleGuard allowedRoles={[...ADMIN_ROLES, 'VICE_PRINCIPAL']}>
+                        <AuditLogsPage />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.ROLES_PERMISSIONS}
+                    element={
+                      <RoleGuard allowedRoles={ADMIN_ROLES}>
+                        <RolesPermissionsPage />
+                      </RoleGuard>
+                    }
+                  />
                   <Route path={ROUTES.ANNOUNCEMENTS} element={<AnnouncementsPage />} />
                   <Route path={ROUTES.ALERTS} element={<AlertsPage />} />
                   <Route path={ROUTES.HOMEWORK} element={<HomeworkPage />} />
@@ -79,7 +115,14 @@ export const App: React.FC = () => (
                   <Route path={ROUTES.ANALYTICS_STUDENT} element={<StudentPerformancePage />} />
                   <Route path={ROUTES.ANALYTICS_CLASS} element={<ClassPerformancePage />} />
                   <Route path={ROUTES.ANALYTICS_ATTENDANCE} element={<AttendancePerformancePage />} />
-                  <Route path={ROUTES.STUDENTS} element={<StudentsPage />} />
+                  <Route
+                    path={ROUTES.STUDENTS}
+                    element={
+                      <RoleGuard allowedRoles={STAFF_OR_ADMIN_ROLES}>
+                        <StudentsPage />
+                      </RoleGuard>
+                    }
+                  />
                   <Route path={ROUTES.STAFF} element={<StaffPage />} />
                   <Route path={ROUTES.PROFILE} element={<ProfilePage />} />
                 </Route>

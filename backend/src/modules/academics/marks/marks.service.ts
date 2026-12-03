@@ -50,6 +50,7 @@ export class MarksService {
 
     const assessmentFilter: Record<string, unknown> = {};
     if (params.assessmentId) {
+<<<<<<< HEAD
       assessmentFilter.id = params.assessmentId;
     } else {
       if (params.termId) assessmentFilter.examTermId = params.termId;
@@ -62,6 +63,29 @@ export class MarksService {
 
     if (Object.keys(assessmentFilter).length > 0) {
       where.assessment = assessmentFilter;
+=======
+      where.assessmentId = params.assessmentId;
+    }
+
+    if (params.sectionId) {
+      await assertSectionAccess(this.prisma, user, params.sectionId);
+    }
+
+    const isScopedStaff =
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY;
+
+    if (params.termId || params.sectionId || (isScopedStaff && !params.studentId)) {
+      where.assessment = {
+        ...(params.termId ? { examTermId: params.termId } : {}),
+        ...(params.sectionId
+          ? { sectionId: params.sectionId }
+          : isScopedStaff
+            ? { sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] } }
+            : {}),
+      };
+>>>>>>> origin/sumathi
     }
 
     return this.prisma.examMark.findMany({

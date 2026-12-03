@@ -1,21 +1,49 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
+import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { resolveEffectiveSchoolId } from '@shared/utils';
+import { assertSectionAccess, getStudentOrParentSectionIds, isFullSchoolAdmin, resolveEffectiveSchoolId } from '@shared/utils';
 import { CreateStaffAssignmentDto } from './assignments.dto';
 
 @Injectable()
 export class AssignmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
 
   async listAssignments(user: AuthUser, staffId?: string, sectionId?: string) {
     const schoolId = resolveEffectiveSchoolId(user);
+
+    if (sectionId) {
+      await assertSectionAccess(this.prisma, user, sectionId);
+    }
+
+    const where: Record<string, unknown> = {
+      schoolId,
+      staff: { isActive: true },
+      ...(staffId ? { staffId } : {}),
+      ...(sectionId ? { sectionId } : {}),
+    };
+
+    if (user.role === RoleCode.TEACHER) {
+      where.staffId = user.staffId ?? '__none__';
+    } else if (user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY) {
+      if (!sectionId) {
+        where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
+      }
+    } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
+      const allowed = await getStudentOrParentSectionIds(this.prisma, user);
+      if (!sectionId) {
+        where.sectionId = { in: allowed.length ? allowed : ['__none__'] };
+      }
+    } else if (!isFullSchoolAdmin(user)) {
+      where.id = '__none__';
+    }
+
     return this.prisma.staffAssignment.findMany({
-      where: {
-        schoolId,
-        ...(staffId ? { staffId } : {}),
-        ...(sectionId ? { sectionId } : {}),
-      },
+      where,
       include: {
         staff: { include: { user: { select: { id: true, fullName: true } } } },
         section: { include: { schoolClass: true } },
@@ -35,41 +63,53 @@ export class AssignmentsService {
 
   async create(dto: CreateStaffAssignmentDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
+    const section = await assertSectionAccess(this.prisma, user, dto.sectionId);
 
-    const [staff, section] = await Promise.all([
-      this.prisma.staffProfile.findFirst({ where: { id: dto.staffId, schoolId } }),
-      this.prisma.section.findFirst({ where: { id: dto.sectionId, schoolId } }),
-    ]);
-
+    const staff = await this.prisma.staffProfile.findFirst({
+      where: { id: dto.staffId, schoolId, isActive: true },
+      include: {
+        user: { select: { fullName: true, role: { select: { code: true } } } },
+      },
+    });
     if (!staff) throw new NotFoundException('Staff member not found in this school.');
-    if (!section) throw new NotFoundException('Section not found in this school.');
+    if (!staff.isTeacher || staff.user.role.code !== RoleCode.TEACHER) {
+      throw new ForbiddenException('Only active Teachers can be assigned to classes and subjects.');
+    }
 
     if (dto.subjectId) {
-      const subject = await this.prisma.subject.findFirst({ where: { id: dto.subjectId, schoolId } });
+      const subject = await this.prisma.subject.findFirst({ where: { id: dto.subjectId, schoolId, isActive: true } });
       if (!subject) throw new BadRequestException('Subject not found in this school.');
     }
 
     const academicYearId = dto.academicYearId ?? section.academicYearId;
 
-    return this.prisma.$transaction(async (tx) => {
-      // Keep only the latest assignment for this staff member across all modules
-      await tx.staffAssignment.deleteMany({
-        where: { schoolId, staffId: staff.id },
-      });
-
-      await tx.section.updateMany({
-        where: {
-          schoolId,
-          classTeacherId: staff.id,
-          ...(dto.isClassTeacher ? { id: { not: section.id } } : {}),
-        },
-        data: { classTeacherId: null },
-      });
-
+    const saved = await this.prisma.$transaction(async (tx) => {
       if (dto.isClassTeacher) {
         await tx.section.update({
           where: { id: section.id },
           data: { classTeacherId: staff.id },
+        });
+      }
+
+      const existing = await tx.staffAssignment.findFirst({
+        where: {
+          schoolId,
+          academicYearId,
+          staffId: staff.id,
+          sectionId: section.id,
+          subjectId: dto.subjectId ?? null,
+        },
+      });
+
+      if (existing) {
+        return tx.staffAssignment.update({
+          where: { id: existing.id },
+          data: { isClassTeacher: dto.isClassTeacher ?? existing.isClassTeacher },
+          include: {
+            staff: { include: { user: { select: { id: true, fullName: true } } } },
+            section: { include: { schoolClass: true } },
+            subject: true,
+          },
         });
       }
 
@@ -89,12 +129,32 @@ export class AssignmentsService {
         },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'TEACHER_ASSIGN',
+      entityType: 'STAFF_ASSIGNMENT',
+      entityId: saved.id,
+      classId: section.classId,
+      sectionId: section.id,
+      description: `Assigned ${staff.user.fullName} to ${saved.section.schoolClass.name} - ${saved.section.name}${saved.subject ? ` (${saved.subject.name})` : ''}.`,
+    });
+
+    return saved;
   }
 
   async remove(id: string, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const existing = await this.prisma.staffAssignment.findFirst({ where: { id, schoolId } });
+    const existing = await this.prisma.staffAssignment.findFirst({
+      where: { id, schoolId },
+      include: { section: { include: { schoolClass: true } } },
+    });
     if (!existing) throw new NotFoundException('Assignment not found.');
+
+    await assertSectionAccess(this.prisma, user, existing.sectionId);
+
     await this.prisma.$transaction(async (tx) => {
       await tx.staffAssignment.delete({ where: { id } });
       await tx.section.updateMany({
@@ -102,6 +162,19 @@ export class AssignmentsService {
         data: { classTeacherId: null },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'TEACHER_UNASSIGN',
+      entityType: 'STAFF_ASSIGNMENT',
+      entityId: id,
+      classId: existing.section.classId,
+      sectionId: existing.sectionId,
+      description: `Removed teacher assignment in ${existing.section.schoolClass.name} - ${existing.section.name}.`,
+    });
+
     return { deleted: true, id };
   }
 }

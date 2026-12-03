@@ -22,7 +22,11 @@ export class AcademicUpdatesService {
       where.studentId = studentId;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       where.studentId = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
-    } else if (user.role === RoleCode.TEACHER) {
+    } else if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       where.student = {
         isActive: true,
         sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] },

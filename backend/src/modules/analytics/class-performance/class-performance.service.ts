@@ -13,7 +13,11 @@ export class ClassPerformanceService {
     const schoolId = resolveEffectiveSchoolId(user);
 
     let allowedSections: string[] | null = null;
-    if (user.role === RoleCode.TEACHER) {
+    if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       if (user.assignedSectionIds.length === 0) return [];
       allowedSections = user.assignedSectionIds;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {

@@ -1,4 +1,4 @@
-import { IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
 
 export class CreateClassDto {
   @IsString()
@@ -38,6 +38,10 @@ export class UpdateClassDto {
   @IsInt()
   @Min(0)
   displayOrder?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 }
 
 export class UpdateSectionDto {
@@ -54,4 +58,20 @@ export class UpdateSectionDto {
   @IsOptional()
   @IsUUID()
   classTeacherId?: string | null;
+}
+
+export class AssignSecretaryToClassDto {
+  @IsOptional()
+  @IsUUID()
+  staffId?: string | null;
+}
+
+export class PromoteStudentsDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  studentIds!: string[];
+
+  @IsUUID()
+  targetSectionId!: string;
 }

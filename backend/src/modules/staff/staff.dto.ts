@@ -1,4 +1,5 @@
-import { IsBoolean, IsEmail, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import { RoleCode } from '@shared/enums';
 import { IsPhoneNumberString } from '@shared/validators/is-phone.validator';
 
 export class CreateStaffDto {
@@ -21,6 +22,19 @@ export class CreateStaffDto {
   @IsOptional()
   @IsString()
   qualification?: string;
+
+  @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
+
+  @IsOptional()
+  @IsUUID()
+  reportsToId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  assignedClassIds?: string[];
 
   @IsOptional()
   @IsBoolean()
@@ -57,6 +71,15 @@ export class UpdateStaffDto {
   qualification?: string;
 
   @IsOptional()
+  @IsUUID()
+  reportsToId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  assignedClassIds?: string[];
+
+  @IsOptional()
   @IsBoolean()
   isTeacher?: boolean;
 
@@ -84,6 +107,10 @@ export class StaffQueryDto {
   @IsOptional()
   @IsBoolean()
   teachersOnly?: boolean;
+
+  @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
 
   @IsOptional()
   @IsString()
