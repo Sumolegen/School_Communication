@@ -15,7 +15,11 @@ export class AttendancePerformanceService {
     const monthLabel = `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, '0')}`;
 
     let roleClause = Prisma.empty;
-    if (user.role === RoleCode.TEACHER) {
+    if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       if (user.assignedSectionIds.length === 0) {
         return { month: monthLabel, bySection: [], dailyTrend: [] };
       }

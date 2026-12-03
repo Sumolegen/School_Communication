@@ -43,6 +43,10 @@ export class UpdateUserDto {
   isActive?: boolean;
 
   @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
+
+  @IsOptional()
   @IsString()
   fcmToken?: string;
 }

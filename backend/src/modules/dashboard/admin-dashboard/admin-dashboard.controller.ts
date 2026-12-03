@@ -10,7 +10,7 @@ import { AdminDashboardService } from './admin-dashboard.service';
 export class AdminDashboardController {
   constructor(private readonly service: AdminDashboardService) {}
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @AllowCrossTenant()
   @Get()
   getSummary(@CurrentUser() user: AuthUser) {

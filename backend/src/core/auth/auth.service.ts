@@ -153,8 +153,14 @@ export class AuthService {
   }
 
   async registerUser(dto: RegisterUserDto) {
-    if (dto.roleCode === RoleCode.SUPER_ADMIN) {
-      throw new ForbiddenException('Cannot self-register as Platform Super Admin.');
+    if (
+      dto.roleCode === RoleCode.SUPER_ADMIN ||
+      dto.roleCode === RoleCode.PRINCIPAL ||
+      dto.roleCode === RoleCode.SCHOOL_ADMIN ||
+      dto.roleCode === RoleCode.VICE_PRINCIPAL ||
+      dto.roleCode === RoleCode.SECRETARY
+    ) {
+      throw new ForbiddenException('Privileged administrative and secretary roles cannot be self-registered.');
     }
 
     const school = await this.resolveSchoolByCode(dto.schoolCode);
@@ -221,11 +227,12 @@ export class AuthService {
       throw new ConflictException(`School code "${normalizedCode}" is already registered.`);
     }
 
-    const schoolAdminRole = await this.prisma.role.findUnique({
-      where: { code: RoleCode.SCHOOL_ADMIN },
+    const principalRole = await this.prisma.role.findFirst({
+      where: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } },
+      orderBy: { code: 'asc' },
     });
-    if (!schoolAdminRole) {
-      throw new BadRequestException('SCHOOL_ADMIN role configuration missing.');
+    if (!principalRole) {
+      throw new BadRequestException('PRINCIPAL / SCHOOL_ADMIN role configuration missing.');
     }
 
     const cleanAdminPhone = this.normalizePhone(dto.adminPhone);
@@ -272,12 +279,23 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           schoolId: school.id,
-          roleId: schoolAdminRole.id,
+          roleId: principalRole.id,
           phone: cleanAdminPhone,
           fullName: dto.adminFullName.trim(),
           email: dto.adminEmail?.trim() || null,
           pinOrPasswordHash: adminPasswordHash,
           isPreRegistered: true,
+          isActive: true,
+        },
+      });
+
+      await tx.staffProfile.create({
+        data: {
+          schoolId: school.id,
+          userId: user.id,
+          employeeCode: 'PRIN-001',
+          designation: 'Principal',
+          isTeacher: false,
           isActive: true,
         },
       });
@@ -410,6 +428,8 @@ export class AuthService {
         permissions: user.permissions,
         staffId: user.staffId,
         studentId: user.studentId,
+        assignedClassIds: user.assignedClassIds ?? [],
+        assignedSectionIds: user.assignedSectionIds,
       },
       school: dbUser?.school ?? null,
       students,

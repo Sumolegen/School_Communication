@@ -3,7 +3,7 @@ import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { NotificationCategory, PriorityLevel, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { assertStudentAccess, resolveEffectiveSchoolId } from '@shared/utils';
+import { assertStudentAccess, isFullSchoolAdmin, resolveEffectiveSchoolId } from '@shared/utils';
 import { SendMessageDto, UpdateMessageDto } from './parent-communication.dto';
 
 @Injectable()
@@ -27,7 +27,11 @@ export class ParentCommunicationService {
       } else {
         where.studentId = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
       }
-    } else if (user.role === RoleCode.TEACHER) {
+    } else if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       where.teacherUserId = user.userId;
       where.student = {
         isActive: true,
@@ -95,13 +99,18 @@ export class ParentCommunicationService {
     }
 
     const isParticipant = thread.parentUserId === user.userId || thread.teacherUserId === user.userId;
-    if (!isParticipant && user.role !== RoleCode.SCHOOL_ADMIN && user.role !== RoleCode.SUPER_ADMIN) {
+    if (!isParticipant && !isFullSchoolAdmin(user)) {
       throw new ForbiddenException('You are not a participant in this conversation thread.');
     }
     if (user.role === RoleCode.PARENT && !user.linkedStudentIds.includes(thread.studentId)) {
       throw new ForbiddenException('You are no longer linked to this student.');
     }
-    if (user.role === RoleCode.TEACHER && !user.assignedSectionIds.includes(thread.student.sectionId)) {
+    if (
+      (user.role === RoleCode.TEACHER ||
+        user.role === RoleCode.VICE_PRINCIPAL ||
+        user.role === RoleCode.SECRETARY) &&
+      !user.assignedSectionIds.includes(thread.student.sectionId)
+    ) {
       throw new ForbiddenException('You are no longer assigned to this student’s class.');
     }
 
@@ -145,8 +154,7 @@ export class ParentCommunicationService {
           include: {
             user: { select: { id: true, fullName: true } },
             staffAssignments: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
+              where: { sectionId: student.sectionId },
               include: { subject: { select: { id: true, name: true } } },
             },
           },
@@ -163,8 +171,7 @@ export class ParentCommunicationService {
 
       const teacherMap = new Map<string, { userId: string; fullName: string; designation: string; subjects: string[] }>();
       for (const t of teachers) {
-        const latest = t.staffAssignments[0];
-        if (!latest || latest.sectionId !== student.sectionId) continue;
+        if (t.staffAssignments.length === 0) continue;
         const key = t.user.id;
         const entry = teacherMap.get(key) ?? {
           userId: t.user.id,
@@ -172,36 +179,41 @@ export class ParentCommunicationService {
           designation: t.designation,
           subjects: [],
         };
-        if (latest.subject) entry.subjects.push(latest.subject.name);
-        else if (latest.isClassTeacher) entry.subjects.push('Class Teacher');
+        for (const assign of t.staffAssignments) {
+          if (assign.subject && !entry.subjects.includes(assign.subject.name)) {
+            entry.subjects.push(assign.subject.name);
+          } else if (assign.isClassTeacher && !entry.subjects.includes('Class Teacher')) {
+            entry.subjects.push('Class Teacher');
+          }
+        }
         teacherMap.set(key, entry);
       }
       if (section?.classTeacher?.isActive) {
         const ct = section.classTeacher;
-        const matched = teachers.find((t) => t.id === ct.id);
-        const latestCt = matched?.staffAssignments[0];
-        if (!latestCt || latestCt.sectionId === student.sectionId) {
-          const key = ct.user.id;
-          if (!teacherMap.has(key)) {
-            teacherMap.set(key, {
-              userId: ct.user.id,
-              fullName: ct.user.fullName,
-              designation: ct.designation,
-              subjects: ['Class Teacher'],
-            });
-          }
+        const key = ct.user.id;
+        if (!teacherMap.has(key)) {
+          teacherMap.set(key, {
+            userId: ct.user.id,
+            fullName: ct.user.fullName,
+            designation: ct.designation,
+            subjects: ['Class Teacher'],
+          });
         }
       }
       return Array.from(teacherMap.values());
     }
 
-    if (user.role === RoleCode.TEACHER || user.role === RoleCode.SCHOOL_ADMIN) {
-      const sectionIds =
-        user.role === RoleCode.TEACHER
-          ? user.assignedSectionIds.length
-            ? user.assignedSectionIds
-            : ['__none__']
-          : undefined;
+    if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY ||
+      isFullSchoolAdmin(user)
+    ) {
+      const sectionIds = isFullSchoolAdmin(user)
+        ? undefined
+        : user.assignedSectionIds.length
+          ? user.assignedSectionIds
+          : ['__none__'];
 
       const students = await this.prisma.studentProfile.findMany({
         where: {
@@ -300,7 +312,7 @@ export class ParentCommunicationService {
           this.prisma.staffProfile.findFirst({
             where: { schoolId, isActive: true, userId: teacherUserId },
             include: {
-              staffAssignments: { orderBy: { createdAt: 'desc' }, take: 1, select: { sectionId: true } },
+              staffAssignments: { select: { sectionId: true } },
             },
           }),
           this.prisma.section.findFirst({
@@ -308,9 +320,9 @@ export class ParentCommunicationService {
             select: { id: true },
           }),
         ]);
-        const latestSectionId = teacherStaff?.staffAssignments[0]?.sectionId;
         const isAssignedToSection =
-          latestSectionId !== undefined ? latestSectionId === student.sectionId : Boolean(classTeacher);
+          Boolean(classTeacher) ||
+          Boolean(teacherStaff?.staffAssignments.some((a) => a.sectionId === student.sectionId));
         if (!isAssignedToSection) {
           throw new ForbiddenException('Parents may only message teachers assigned to their child’s class.');
         }

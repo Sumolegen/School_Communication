@@ -23,21 +23,21 @@ export class SchedulesController {
     return this.schedulesService.getSchedule(user, sectionId ?? classIdAlias, teacherStaffId, scope);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('TIMETABLE_MANAGE')
   @Post()
   upsertEntry(@Body() dto: CreateTimetableEntryDto, @CurrentUser() user: AuthUser) {
     return this.schedulesService.createOrUpsertEntry(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('TIMETABLE_MANAGE')
   @Post('bulk')
   bulkUpsert(@Body() dto: BulkUpsertTimetableDto, @CurrentUser() user: AuthUser) {
     return this.schedulesService.bulkUpsert(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('TIMETABLE_MANAGE')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

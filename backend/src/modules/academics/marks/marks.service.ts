@@ -37,17 +37,25 @@ export class MarksService {
 
     if (params.assessmentId) {
       where.assessmentId = params.assessmentId;
-    } else if (params.termId || params.sectionId) {
-      if (params.sectionId) {
-        await assertSectionAccess(this.prisma, user, params.sectionId);
-      }
+    }
+
+    if (params.sectionId) {
+      await assertSectionAccess(this.prisma, user, params.sectionId);
+    }
+
+    const isScopedStaff =
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY;
+
+    if (params.termId || params.sectionId || (isScopedStaff && !params.studentId)) {
       where.assessment = {
         ...(params.termId ? { examTermId: params.termId } : {}),
-        ...(params.sectionId ? { sectionId: params.sectionId } : {}),
-      };
-    } else if (user.role === RoleCode.TEACHER && !params.studentId) {
-      where.assessment = {
-        sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] },
+        ...(params.sectionId
+          ? { sectionId: params.sectionId }
+          : isScopedStaff
+            ? { sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] } }
+            : {}),
       };
     }
 

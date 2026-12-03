@@ -55,6 +55,19 @@ export const schoolService = {
     return data;
   },
 
+  listRoles: async () => {
+    const { data } = await apiClient.get<
+      Array<{
+        id: string;
+        code: RoleCode;
+        name: string;
+        description?: string | null;
+        rolePermissions: Array<{ permission: { id: string; code: string; module: string; description?: string } }>;
+      }>
+    >('/roles');
+    return data;
+  },
+
   listPermissionsCatalog: async () => {
     const { data } = await apiClient.get<Array<{ id: string; code: string; module: string; description?: string }>>(
       '/permissions',

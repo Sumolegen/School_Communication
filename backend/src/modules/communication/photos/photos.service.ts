@@ -16,10 +16,21 @@ export class PhotosService {
     const where: Record<string, unknown> = { schoolId };
 
     if (sectionId) {
+      await assertSectionAccess(this.prisma, user, sectionId);
       where.sectionId = sectionId;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       const allowed = await getStudentOrParentSectionIds(this.prisma, user);
       where.OR = [{ sectionId: null }, { sectionId: { in: allowed.length ? allowed : ['__none__'] } }];
+    } else if (
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY ||
+      user.role === RoleCode.TEACHER
+    ) {
+      where.OR = [
+        { createdById: user.userId },
+        { sectionId: null },
+        { sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] } },
+      ];
     }
 
     return this.prisma.photoAlbum.findMany({
@@ -142,6 +153,12 @@ export class PhotosService {
     const schoolId = resolveEffectiveSchoolId(user);
     const album = await this.prisma.photoAlbum.findFirst({ where: { id: albumId, schoolId } });
     if (!album) throw new NotFoundException('Photo album not found.');
+    if ((user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) && album.createdById !== user.userId) {
+      throw new ForbiddenException('You may only add photos to albums you created.');
+    }
+    if (album.sectionId) {
+      await assertSectionAccess(this.prisma, user, album.sectionId);
+    }
 
     await this.prisma.photoItem.createMany({
       data: dto.photos.map((p) => ({

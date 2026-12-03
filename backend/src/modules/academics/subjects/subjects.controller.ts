@@ -17,7 +17,7 @@ export class SubjectsController {
     return this.subjectsService.findAll(user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('SUBJECT_MANAGE')
   @Post()
   create(
@@ -28,7 +28,7 @@ export class SubjectsController {
     return this.subjectsService.create(dto, user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('SUBJECT_MANAGE')
   @Patch(':id')
   update(

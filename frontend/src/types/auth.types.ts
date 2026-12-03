@@ -1,4 +1,12 @@
-export type RoleCode = 'SUPER_ADMIN' | 'SCHOOL_ADMIN' | 'TEACHER' | 'PARENT' | 'STUDENT';
+export type RoleCode =
+  | 'SUPER_ADMIN'
+  | 'PRINCIPAL'
+  | 'SCHOOL_ADMIN'
+  | 'VICE_PRINCIPAL'
+  | 'SECRETARY'
+  | 'TEACHER'
+  | 'PARENT'
+  | 'STUDENT';
 
 export interface UserSession {
   id: string;
@@ -11,6 +19,8 @@ export interface UserSession {
   permissions: string[];
   staffId?: string | null;
   studentId?: string | null;
+  assignedClassIds?: string[];
+  assignedSectionIds?: string[];
 }
 
 export interface LoginPayload {

@@ -1,4 +1,4 @@
-import { PaginatedResponse, StaffAssignment, StaffMember } from '@/types';
+import { PaginatedResponse, RoleCode, StaffAssignment, StaffHierarchyResponse, StaffMember } from '@/types';
 import { readOfflineCache, saveOfflineCache, tokenStorage } from '@/utils';
 import { apiClient } from './api';
 
@@ -46,7 +46,7 @@ function writeCachedStaff<T>(key: string, data: T): void {
   saveOfflineCache(scoped, data);
 }
 
-function clearStaffCache(): void {
+export function clearStaffCache(): void {
   memoryStaffCache.clear();
   Object.keys(localStorage).forEach((k) => {
     if (k.startsWith('sc_cache_staff_')) {
@@ -68,13 +68,15 @@ function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
 }
 
 export const staffService = {
-  getCachedStaff: (params?: { search?: string; teachersOnly?: boolean; page?: number; limit?: number }) => {
-    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.search ?? ''}`;
+  clearCache: clearStaffCache,
+
+  getCachedStaff: (params?: { search?: string; teachersOnly?: boolean; roleCode?: RoleCode; page?: number; limit?: number }) => {
+    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.roleCode ?? ''}:${params?.search ?? ''}`;
     return readCachedStaff<PaginatedResponse<StaffMember>>(key);
   },
 
-  listStaff: (params?: { search?: string; teachersOnly?: boolean; page?: number; limit?: number }) => {
-    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.search ?? ''}`;
+  listStaff: (params?: { search?: string; teachersOnly?: boolean; roleCode?: RoleCode; page?: number; limit?: number }) => {
+    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.roleCode ?? ''}:${params?.search ?? ''}`;
     return dedupeGet(key, async () => {
       const { data } = await apiClient.get<PaginatedResponse<StaffMember>>('/staff', {
         params,
@@ -85,6 +87,14 @@ export const staffService = {
     });
   },
 
+  getHierarchy: () =>
+    dedupeGet('hierarchy', async () => {
+      const { data } = await apiClient.get<StaffHierarchyResponse>('/staff/hierarchy', {
+        timeout: STAFF_REQUEST_TIMEOUT_MS,
+      });
+      return data;
+    }),
+
   createStaff: async (payload: {
     fullName: string;
     phone: string;
@@ -92,10 +102,13 @@ export const staffService = {
     employeeCode: string;
     designation: string;
     qualification?: string;
+    roleCode?: RoleCode;
+    reportsToId?: string;
+    assignedClassIds?: string[];
     isTeacher?: boolean;
     pinOrPassword?: string;
   }) => {
-    const { data } = await apiClient.post<StaffMember>('/staff', payload, {
+    const { data } = await apiClient.post<StaffMember & { temporaryPin?: string }>('/staff', payload, {
       timeout: STAFF_REQUEST_TIMEOUT_MS,
     });
     clearStaffCache();
@@ -111,6 +124,8 @@ export const staffService = {
       email?: string;
       designation?: string;
       qualification?: string;
+      reportsToId?: string | null;
+      assignedClassIds?: string[];
       isTeacher?: boolean;
       isActive?: boolean;
     },
@@ -123,22 +138,9 @@ export const staffService = {
   },
 
   deleteStaff: async (id: string) => {
-    try {
-      await apiClient.delete(`/staff/${id}`, {
-        timeout: STAFF_REQUEST_TIMEOUT_MS,
-      });
-    } catch (err) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (status === 404) {
-        await apiClient.patch(
-          `/staff/${id}`,
-          { isActive: false },
-          { timeout: STAFF_REQUEST_TIMEOUT_MS },
-        );
-      } else {
-        throw err;
-      }
-    }
+    await apiClient.delete(`/staff/${id}`, {
+      timeout: STAFF_REQUEST_TIMEOUT_MS,
+    });
     clearStaffCache();
   },
 

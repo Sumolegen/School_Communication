@@ -20,7 +20,11 @@ export class SubjectPerformanceService {
 
     if (sectionId) {
       sectionIdsFilter = [sectionId];
-    } else if (user.role === RoleCode.TEACHER) {
+    } else if (
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY
+    ) {
       if (user.assignedSectionIds.length === 0) return [];
       sectionIdsFilter = user.assignedSectionIds;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {

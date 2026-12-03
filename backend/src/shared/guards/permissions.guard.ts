@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import { ANY_PERMISSIONS_KEY, PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 import { RoleCode } from '../enums';
 import { AuthUser } from '../interfaces';
 
@@ -13,7 +13,15 @@ export class PermissionsGuard implements CanActivate {
       context.getHandler(),
       context.getClass(),
     ]);
-    if (!requiredPermissions || requiredPermissions.length === 0) {
+    const anyPermissions = this.reflector.getAllAndOverride<string[]>(ANY_PERMISSIONS_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    const hasRequired = requiredPermissions && requiredPermissions.length > 0;
+    const hasAnyRule = anyPermissions && anyPermissions.length > 0;
+
+    if (!hasRequired && !hasAnyRule) {
       return true;
     }
 
@@ -26,10 +34,20 @@ export class PermissionsGuard implements CanActivate {
       return true;
     }
 
-    const hasAll = requiredPermissions.every((perm) => user.permissions.includes(perm));
-    if (!hasAll) {
-      throw new ForbiddenException(`Missing required permissions: ${requiredPermissions.join(', ')}`);
+    if (hasRequired) {
+      const hasAll = requiredPermissions.every((perm) => user.permissions.includes(perm));
+      if (!hasAll) {
+        throw new ForbiddenException(`Missing required permissions: ${requiredPermissions.join(', ')}`);
+      }
     }
+
+    if (hasAnyRule) {
+      const hasOne = anyPermissions.some((perm) => user.permissions.includes(perm));
+      if (!hasOne) {
+        throw new ForbiddenException(`Missing required permission (one of): ${anyPermissions.join(', ')}`);
+      }
+    }
+
     return true;
   }
 }

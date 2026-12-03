@@ -17,14 +17,14 @@ export class ClassUpdatesController {
     return this.classUpdatesService.list(query, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('CLASS_UPDATE_PUBLISH')
   @Post()
   create(@Body() dto: CreateClassUpdateDto, @CurrentUser() user: AuthUser) {
     return this.classUpdatesService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('CLASS_UPDATE_PUBLISH')
   @Patch(':id')
   update(
@@ -35,7 +35,7 @@ export class ClassUpdatesController {
     return this.classUpdatesService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL, RoleCode.TEACHER)
   @RequirePermissions('CLASS_UPDATE_PUBLISH')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

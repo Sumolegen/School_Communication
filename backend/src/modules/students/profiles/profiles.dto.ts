@@ -1,11 +1,12 @@
 import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
-import { RelationshipType } from '@shared/enums';
+import { RelationshipType, StudentStatus } from '@shared/enums';
 import { IsDateOnlyString } from '@shared/validators/is-date-string-only.validator';
 import { IsPhoneNumberString } from '@shared/validators/is-phone.validator';
 
 export class CreateStudentDto {
+  @IsOptional()
   @IsString()
-  admissionNo!: string;
+  admissionNo?: string;
 
   @IsString()
   fullName!: string;
@@ -60,6 +61,10 @@ export class CreateStudentDto {
   @IsOptional()
   @IsString()
   address?: string;
+
+  @IsOptional()
+  @IsEnum(StudentStatus)
+  status?: StudentStatus;
 }
 
 export class UpdateStudentDto {
@@ -94,6 +99,10 @@ export class UpdateStudentDto {
   @IsOptional()
   @IsString()
   address?: string;
+
+  @IsOptional()
+  @IsEnum(StudentStatus)
+  status?: StudentStatus;
 
   @IsOptional()
   @IsBoolean()
@@ -138,11 +147,19 @@ export class StudentsQueryDto {
 
   @IsOptional()
   @IsUUID()
+  classId?: string;
+
+  @IsOptional()
+  @IsUUID()
   sectionId?: string;
 
   @IsOptional()
   @IsUUID()
   academicYearId?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
 
   @IsOptional()
   @IsString()

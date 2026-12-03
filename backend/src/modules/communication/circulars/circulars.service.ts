@@ -4,6 +4,7 @@ import { CoreNotificationsService } from '@core/notifications/notifications.serv
 import { NotificationCategory, PriorityLevel, RoleCode, TargetScope } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
+  assertSectionAccess,
   buildPaginatedResult,
   getStudentOrParentSectionIds,
   normalizePagination,
@@ -56,6 +57,20 @@ export class CircularsService {
           ],
         },
       ];
+    } else if (
+      user.role === RoleCode.SECRETARY ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.TEACHER
+    ) {
+      where.AND = [
+        {
+          OR: [
+            { publishedById: user.userId },
+            { targetScope: TargetScope.ENTIRE_SCHOOL },
+            { sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] } },
+          ],
+        },
+      ];
     }
 
     const [items, total] = await Promise.all([
@@ -83,6 +98,10 @@ export class CircularsService {
     const circularDate = toDateOnly(dto.circularDate);
     const scope = dto.targetScope ?? TargetScope.ENTIRE_SCHOOL;
     const sectionId = dto.sectionId ?? null;
+
+    if (sectionId) {
+      await assertSectionAccess(this.prisma, user, sectionId);
+    }
 
     const dedupeKey = [
       schoolId,
@@ -176,8 +195,11 @@ export class CircularsService {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.circular.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Circular not found.');
-    if (user.role === RoleCode.TEACHER && existing.publishedById !== user.userId) {
-      throw new ForbiddenException('Teachers may only edit circulars they published.');
+    if ((user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) && existing.publishedById !== user.userId) {
+      throw new ForbiddenException('You may only edit circulars you published.');
+    }
+    if (dto.sectionId) {
+      await assertSectionAccess(this.prisma, user, dto.sectionId);
     }
 
     if (dto.fileId) {
@@ -207,8 +229,8 @@ export class CircularsService {
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.circular.findFirst({ where: { id, schoolId } });
     if (!existing) throw new NotFoundException('Circular not found.');
-    if (user.role === RoleCode.TEACHER && existing.publishedById !== user.userId) {
-      throw new ForbiddenException('Teachers may only delete circulars they published.');
+    if ((user.role === RoleCode.TEACHER || user.role === RoleCode.VICE_PRINCIPAL) && existing.publishedById !== user.userId) {
+      throw new ForbiddenException('You may only delete circulars they published.');
     }
     await this.prisma.circular.delete({ where: { id } });
     return { deleted: true, id };

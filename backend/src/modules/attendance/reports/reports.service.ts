@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { AttendanceStatus, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -25,6 +25,9 @@ export class ReportsService {
     }
 
     if (sectionId) {
+      if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
+        throw new ForbiddenException('Parents and students cannot view class-wide attendance reports.');
+      }
       await assertSectionAccess(this.prisma, user, sectionId);
     }
 
@@ -35,7 +38,12 @@ export class ReportsService {
       ...(sectionId ? { sectionId } : {}),
     };
 
-    if (!sectionId && user.role === RoleCode.TEACHER) {
+    if (
+      !sectionId &&
+      (user.role === RoleCode.TEACHER ||
+        user.role === RoleCode.VICE_PRINCIPAL ||
+        user.role === RoleCode.SECRETARY)
+    ) {
       where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
     } else if (!sectionId && (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT)) {
       where.studentId = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };

@@ -26,14 +26,14 @@ export class AssignmentsController {
     return this.assignmentsService.listAssignments(user, staffId, sectionId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('STAFF_ASSIGN')
   @Post()
   create(@Body() dto: CreateStaffAssignmentDto, @CurrentUser() user: AuthUser) {
     return this.assignmentsService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
   @RequirePermissions('STAFF_ASSIGN')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

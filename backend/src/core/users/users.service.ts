@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { buildPaginatedResult, hashSecret, normalizePagination, resolveEffectiveSchoolId } from '@shared/utils';
+import { buildPaginatedResult, generateTemporaryPin, hashSecret, normalizePagination, resolveEffectiveSchoolId } from '@shared/utils';
 import { CreateUserDto, UpdateOwnProfileDto, UpdateUserDto, UsersQueryDto } from './users.dto';
 
 const USER_PUBLIC_SELECT = {
@@ -25,7 +26,10 @@ const USER_PUBLIC_SELECT = {
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
 
   async findAll(query: UsersQueryDto, user: AuthUser) {
     const schoolId =
@@ -94,9 +98,10 @@ export class UsersService {
       throw new ConflictException('A user with this mobile number is already registered in this school.');
     }
 
-    const pinOrPasswordHash = await hashSecret(dto.pinOrPassword ?? '1234');
+    const generatedPin = dto.pinOrPassword?.trim() || generateTemporaryPin(6);
+    const pinOrPasswordHash = await hashSecret(generatedPin);
 
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         schoolId,
         roleId: role.id,
@@ -109,16 +114,56 @@ export class UsersService {
       },
       select: USER_PUBLIC_SELECT,
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'USER_CREATE',
+      entityType: 'USER',
+      entityId: created.id,
+      description: `Created user ${created.fullName} with role ${dto.roleCode}.`,
+      metadata: { roleCode: dto.roleCode },
+    });
+
+    return created;
   }
 
   async update(id: string, dto: UpdateUserDto, user: AuthUser) {
-    const existing = await this.prisma.user.findUnique({ where: { id } });
+    const existing = await this.prisma.user.findUnique({
+      where: { id },
+      include: { role: { select: { code: true } } },
+    });
     if (!existing) throw new NotFoundException('User not found.');
     if (user.role !== RoleCode.SUPER_ADMIN && existing.schoolId !== user.schoolId) {
       throw new ForbiddenException('Cross-school user modification is forbidden.');
     }
 
-    return this.prisma.user.update({
+    if (existing.role.code === RoleCode.SUPER_ADMIN && user.role !== RoleCode.SUPER_ADMIN) {
+      throw new ForbiddenException('Cannot modify Platform Super Admin account.');
+    }
+
+    if (existing.id === user.userId && dto.isActive === false) {
+      throw new ForbiddenException('You cannot deactivate your own active account.');
+    }
+
+    if (dto.roleCode) {
+      if (dto.roleCode === RoleCode.SUPER_ADMIN && user.role !== RoleCode.SUPER_ADMIN) {
+        throw new ForbiddenException('Cannot assign Super Admin role.');
+      }
+      if (existing.id === user.userId && dto.roleCode !== existing.role.code) {
+        throw new ForbiddenException('You cannot change your own role.');
+      }
+    }
+
+    let roleId: string | undefined;
+    if (dto.roleCode && dto.roleCode !== existing.role.code) {
+      const targetRole = await this.prisma.role.findUnique({ where: { code: dto.roleCode } });
+      if (!targetRole) throw new BadRequestException(`Unknown role code "${dto.roleCode}".`);
+      roleId = targetRole.id;
+    }
+
+    const updated = await this.prisma.user.update({
       where: { id },
       data: {
         ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
@@ -126,9 +171,26 @@ export class UsersService {
         ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         ...(dto.fcmToken !== undefined ? { fcmToken: dto.fcmToken } : {}),
+        ...(roleId !== undefined ? { roleId } : {}),
       },
       select: USER_PUBLIC_SELECT,
     });
+
+    await this.auditLogs.log({
+      schoolId: existing.schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: dto.isActive === false ? 'USER_DEACTIVATE' : 'USER_UPDATE',
+      entityType: 'USER',
+      entityId: updated.id,
+      description: `Updated user ${updated.fullName}${dto.roleCode ? ` (role: ${dto.roleCode})` : ''}.`,
+      metadata: {
+        isActive: dto.isActive,
+        roleCode: dto.roleCode,
+      },
+    });
+
+    return updated;
   }
 
   async updateOwnProfile(dto: UpdateOwnProfileDto, user: AuthUser) {

@@ -27,14 +27,23 @@ export class SchoolController {
     return this.schoolService.getPlatformHealth();
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @AllowCrossTenant()
   @Get()
   findAll(@CurrentUser() user: AuthUser) {
     return this.schoolService.findAll(user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN, RoleCode.TEACHER, RoleCode.PARENT, RoleCode.STUDENT)
+  @Roles(
+    RoleCode.SUPER_ADMIN,
+    RoleCode.PRINCIPAL,
+    RoleCode.SCHOOL_ADMIN,
+    RoleCode.VICE_PRINCIPAL,
+    RoleCode.SECRETARY,
+    RoleCode.TEACHER,
+    RoleCode.PARENT,
+    RoleCode.STUDENT,
+  )
   @Get(':id')
   findOne(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.schoolService.findOne(id, user);
@@ -48,7 +57,7 @@ export class SchoolController {
     return this.schoolService.create(dto);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('SCHOOL_BRANDING_MANAGE')
   @AllowCrossTenant()
   @Patch(':id')

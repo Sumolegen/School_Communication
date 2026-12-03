@@ -1,12 +1,17 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
-import { RelationshipType, RoleCode } from '@shared/enums';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
+import { RelationshipType, RoleCode, StudentStatus } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
+  assertClassAccess,
+  assertSectionAccess,
   assertStudentAccess,
   buildPaginatedResult,
+  generateTemporaryPin,
   hashSecret,
+  isFullSchoolAdmin,
   normalizePagination,
   resolveEffectiveSchoolId,
   toDateOnly,
@@ -15,37 +20,96 @@ import { CreateStudentDto, LinkParentDto, StudentsQueryDto, UpdateStudentDto } f
 
 @Injectable()
 export class ProfilesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
+
+  private async generateAdmissionNumberForSchool(schoolId: string): Promise<string> {
+    const school = await this.prisma.school.findUnique({
+      where: { id: schoolId },
+      select: { schoolCode: true },
+    });
+    const prefixLetters = (school?.schoolCode?.replace(/[^A-Z]/gi, '').slice(0, 2) || 'SC').toUpperCase();
+    const year = new Date().getUTCFullYear();
+    const count = await this.prisma.studentProfile.count({ where: { schoolId } });
+
+    for (let seq = count + 1; seq < count + 500; seq += 1) {
+      const candidate = `${prefixLetters}${year}-${String(seq).padStart(3, '0')}`;
+      const exists = await this.prisma.studentProfile.findUnique({
+        where: { schoolId_admissionNo: { schoolId, admissionNo: candidate } },
+        select: { id: true },
+      });
+      if (!exists) return candidate;
+    }
+    return `${prefixLetters}${year}-${Date.now().toString().slice(-5)}`;
+  }
+
+  async getNextAdmissionNo(user: AuthUser, schoolIdParam?: string) {
+    const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
+    const admissionNo = await this.generateAdmissionNumberForSchool(schoolId);
+    return { admissionNo };
+  }
 
   async findAll(query: StudentsQueryDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user, query.schoolId);
     const { page, limit, skip } = normalizePagination(query.page, query.limit);
 
+    if (query.classId) {
+      await assertClassAccess(this.prisma, user, query.classId);
+    }
+    if (query.sectionId) {
+      await assertSectionAccess(this.prisma, user, query.sectionId);
+    }
+
     let sectionIdsClause = Prisma.empty;
+    let classIdsClause = Prisma.empty;
     let studentIdsClause = Prisma.empty;
 
-    if (user.role === RoleCode.TEACHER) {
-      if (query.sectionId) {
-        if (!user.assignedSectionIds.includes(query.sectionId)) {
-          return buildPaginatedResult([], 0, page, limit);
-        }
-        sectionIdsClause = Prisma.sql`AND sp.section_id = ${query.sectionId}`;
-      } else {
-        if (user.assignedSectionIds.length === 0) {
-          return buildPaginatedResult([], 0, page, limit);
-        }
-        sectionIdsClause = Prisma.sql`AND sp.section_id IN (${Prisma.join(user.assignedSectionIds)})`;
+    if (user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY) {
+      const allowedClassIds = user.assignedClassIds ?? [];
+      if (allowedClassIds.length === 0) {
+        return buildPaginatedResult([], 0, page, limit);
       }
+      classIdsClause = Prisma.sql`AND sc.id IN (${Prisma.join(allowedClassIds)})`;
+    } else if (user.role === RoleCode.TEACHER) {
+      if (user.assignedSectionIds.length === 0) {
+        return buildPaginatedResult([], 0, page, limit);
+      }
+      sectionIdsClause = Prisma.sql`AND sp.section_id IN (${Prisma.join(user.assignedSectionIds)})`;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       if (user.linkedStudentIds.length === 0) {
         return buildPaginatedResult([], 0, page, limit);
       }
       studentIdsClause = Prisma.sql`AND sp.id IN (${Prisma.join(user.linkedStudentIds)})`;
-      if (query.sectionId) {
-        sectionIdsClause = Prisma.sql`AND sp.section_id = ${query.sectionId}`;
-      }
-    } else if (query.sectionId) {
+    }
+
+    if (query.classId) {
+      classIdsClause = Prisma.sql`AND sc.id = ${query.classId}`;
+    }
+    if (query.sectionId) {
       sectionIdsClause = Prisma.sql`AND sp.section_id = ${query.sectionId}`;
+    }
+
+    const canManageStatuses =
+      isFullSchoolAdmin(user) || user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY;
+    const requestedStatus = query.status?.toUpperCase();
+
+    let statusClause = Prisma.sql`AND sp.is_active = true`;
+    let countStatusWhere: Record<string, unknown> = { isActive: true };
+
+    if (canManageStatuses) {
+      if (requestedStatus === 'ALL') {
+        statusClause = Prisma.empty;
+        countStatusWhere = {};
+      } else if (
+        requestedStatus === StudentStatus.ACTIVE ||
+        requestedStatus === StudentStatus.INACTIVE ||
+        requestedStatus === StudentStatus.TRANSFERRED
+      ) {
+        statusClause = Prisma.sql`AND sp.status::text = ${requestedStatus}`;
+        countStatusWhere = { status: requestedStatus };
+      }
     }
 
     const academicYearClause = query.academicYearId
@@ -78,6 +142,7 @@ export class ProfilesService {
           sp.academic_year_id AS "academicYearId",
           sp.guardian_phone AS "guardianPhone",
           sp.address,
+          sp.status::text AS "status",
           sp.is_active AS "isActive",
           sp.created_at AS "createdAt",
           sp.updated_at AS "updatedAt",
@@ -126,12 +191,13 @@ export class ProfilesService {
         INNER JOIN school_classes sc ON sc.id = sec.class_id
         INNER JOIN academic_years ay ON ay.id = sp.academic_year_id
         WHERE sp.school_id = ${schoolId}
-          AND sp.is_active = true
+          ${statusClause}
+          ${classIdsClause}
           ${sectionIdsClause}
           ${studentIdsClause}
           ${academicYearClause}
           ${searchClause}
-        ORDER BY sp.roll_no ASC NULLS LAST, sp.full_name ASC
+        ORDER BY sc.display_order ASC, sec.name ASC, sp.roll_no ASC NULLS LAST, sp.full_name ASC
         LIMIT ${limit}
         OFFSET ${skip}
       `),
@@ -139,8 +205,9 @@ export class ProfilesService {
 
     const where: Record<string, unknown> = {
       schoolId,
-      isActive: true,
+      ...countStatusWhere,
       ...(query.sectionId ? { sectionId: query.sectionId } : {}),
+      ...(query.classId ? { section: { classId: query.classId } } : {}),
       ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
       ...(trimmedSearch
         ? {
@@ -153,7 +220,9 @@ export class ProfilesService {
         : {}),
     };
 
-    if (user.role === RoleCode.TEACHER) {
+    if ((user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY) && !query.classId) {
+      where.section = { classId: { in: user.assignedClassIds ?? [] } };
+    } else if (user.role === RoleCode.TEACHER) {
       where.sectionId = query.sectionId ?? { in: user.assignedSectionIds };
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       where.id = { in: user.linkedStudentIds };
@@ -168,7 +237,9 @@ export class ProfilesService {
   }
 
   async findOne(id: string, user: AuthUser) {
-    await assertStudentAccess(this.prisma, user, id);
+    const canViewInactive =
+      isFullSchoolAdmin(user) || user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY;
+    await assertStudentAccess(this.prisma, user, id, { allowInactiveForStaff: canViewInactive });
     const student = await this.prisma.studentProfile.findUnique({
       where: { id },
       include: {
@@ -193,25 +264,29 @@ export class ProfilesService {
   async create(dto: CreateStudentDto, user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
 
-    const section = await this.prisma.section.findFirst({
-      where: { id: dto.sectionId, schoolId },
-    });
-    if (!section) throw new NotFoundException('Target section not found in this school.');
-
+    const section = await assertSectionAccess(this.prisma, user, dto.sectionId);
     const academicYearId = dto.academicYearId ?? section.academicYearId;
+
+    const admissionNo = dto.admissionNo?.trim() || (await this.generateAdmissionNumberForSchool(schoolId));
     const existingAdm = await this.prisma.studentProfile.findUnique({
-      where: { schoolId_admissionNo: { schoolId, admissionNo: dto.admissionNo.trim() } },
+      where: { schoolId_admissionNo: { schoolId, admissionNo } },
     });
     if (existingAdm) {
-      throw new ConflictException(`Admission number "${dto.admissionNo}" already exists.`);
+      throw new ConflictException(`Admission number "${admissionNo}" already exists.`);
     }
+
+    const status = dto.status ?? StudentStatus.ACTIVE;
+    const isActive = status === StudentStatus.ACTIVE;
 
     const parentRole = await this.prisma.role.findUnique({ where: { code: RoleCode.PARENT } });
     const studentRole = await this.prisma.role.findUnique({ where: { code: RoleCode.STUDENT } });
-    const defaultPinHash = await hashSecret(dto.parentPin ?? '1234');
+    const generatedParentPin = dto.parentPin?.trim() || generateTemporaryPin(6);
+    const defaultPinHash = await hashSecret(generatedParentPin);
     const studentPinHash = dto.studentPin ? await hashSecret(dto.studentPin) : defaultPinHash;
 
-    return this.prisma.$transaction(async (tx) => {
+    let createdParentCredentials: { phone: string; temporaryPin: string } | null = null;
+
+    const created = await this.prisma.$transaction(async (tx) => {
       let studentUserId: string | null = null;
       if (dto.studentLoginPhone && studentRole) {
         const cleanStudentPhone = dto.studentLoginPhone.replace(/[\s\-+]/g, '');
@@ -229,7 +304,7 @@ export class ProfilesService {
             fullName: dto.fullName.trim(),
             pinOrPasswordHash: studentPinHash,
             isPreRegistered: true,
-            isActive: true,
+            isActive,
           },
         });
         studentUserId = createdStuUser.id;
@@ -237,14 +312,16 @@ export class ProfilesService {
 
       const cleanGuardianPhone = dto.guardianPhone?.replace(/[\s\-+]/g, '');
       if (dto.parentFullName?.trim() && !cleanGuardianPhone) {
-        throw new BadRequestException('Parent mobile number (guardianPhone) is required when parentFullName is provided.');
+        throw new BadRequestException(
+          'Parent mobile number (guardianPhone) is required when parentFullName is provided.',
+        );
       }
 
       const student = await tx.studentProfile.create({
         data: {
           schoolId,
           userId: studentUserId,
-          admissionNo: dto.admissionNo.trim(),
+          admissionNo,
           fullName: dto.fullName.trim(),
           sectionId: section.id,
           academicYearId,
@@ -254,6 +331,8 @@ export class ProfilesService {
           rollNo: dto.rollNo ?? null,
           guardianPhone: cleanGuardianPhone ?? null,
           address: dto.address ?? null,
+          status,
+          isActive,
         },
       });
 
@@ -273,6 +352,9 @@ export class ProfilesService {
               isActive: true,
             },
           });
+          if (!dto.parentPin) {
+            createdParentCredentials = { phone: cleanGuardianPhone, temporaryPin: generatedParentPin };
+          }
         } else if (dto.parentFullName?.trim() && parentUser.fullName.startsWith('Parent of ')) {
           parentUser = await tx.user.update({
             where: { id: parentUser.id },
@@ -300,30 +382,52 @@ export class ProfilesService {
         },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'STUDENT_CREATE',
+      entityType: 'STUDENT',
+      entityId: created?.id ?? null,
+      classId: section.classId,
+      sectionId: section.id,
+      description: `Created student ${dto.fullName.trim()} (${admissionNo}).`,
+    });
+
+    return {
+      ...created,
+      generatedParentCredentials: createdParentCredentials,
+    };
   }
 
   async update(id: string, dto: UpdateStudentDto, user: AuthUser) {
-    const schoolId = resolveEffectiveSchoolId(user);
-    const existing = await this.prisma.studentProfile.findFirst({ where: { id, schoolId } });
+    const existingAccess = await assertStudentAccess(this.prisma, user, id, { allowInactiveForStaff: true });
+    const existing = await this.prisma.studentProfile.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Student not found.');
 
-    if (dto.sectionId) {
-      const section = await this.prisma.section.findFirst({ where: { id: dto.sectionId, schoolId } });
-      if (!section) throw new NotFoundException('Target section not found in this school.');
+    let nextClassId = existingAccess.classId;
+    if (dto.sectionId && dto.sectionId !== existing.sectionId) {
+      const targetSection = await assertSectionAccess(this.prisma, user, dto.sectionId);
+      nextClassId = targetSection.classId;
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      if (dto.fullName !== undefined && existing.userId) {
-        await tx.user.update({
-          where: { id: existing.userId },
-          data: { fullName: dto.fullName.trim() },
-        });
-      }
+    let nextStatus = dto.status;
+    let nextIsActive = dto.isActive;
+    if (nextStatus !== undefined) {
+      nextIsActive = nextStatus === StudentStatus.ACTIVE;
+    } else if (nextIsActive !== undefined) {
+      nextStatus = nextIsActive ? StudentStatus.ACTIVE : StudentStatus.INACTIVE;
+    }
 
-      if (dto.isActive === false && existing.userId) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (existing.userId && (dto.fullName !== undefined || nextIsActive !== undefined)) {
         await tx.user.update({
           where: { id: existing.userId },
-          data: { isActive: false },
+          data: {
+            ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+            ...(nextIsActive !== undefined ? { isActive: nextIsActive } : {}),
+          },
         });
       }
 
@@ -340,7 +444,8 @@ export class ProfilesService {
             ? { guardianPhone: dto.guardianPhone.replace(/[\s\-+]/g, '') }
             : {}),
           ...(dto.address !== undefined ? { address: dto.address } : {}),
-          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+          ...(nextIsActive !== undefined ? { isActive: nextIsActive } : {}),
         },
         include: {
           section: { include: { schoolClass: true } },
@@ -348,20 +453,35 @@ export class ProfilesService {
         },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId: existing.schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: nextStatus !== undefined && nextStatus !== existing.status ? 'STUDENT_STATUS_CHANGE' : 'STUDENT_UPDATE',
+      entityType: 'STUDENT',
+      entityId: updated.id,
+      classId: nextClassId,
+      sectionId: updated.sectionId,
+      description: `Updated student ${updated.fullName} (${updated.admissionNo})${nextStatus ? ` [status=${nextStatus}]` : ''}.`,
+    });
+
+    return updated;
   }
 
   async linkParent(studentId: string, dto: LinkParentDto, user: AuthUser) {
-    const schoolId = resolveEffectiveSchoolId(user);
-    const student = await this.prisma.studentProfile.findFirst({ where: { id: studentId, schoolId } });
-    if (!student) throw new NotFoundException('Student not found.');
+    const stuAccess = await assertStudentAccess(this.prisma, user, studentId, { allowInactiveForStaff: true });
+    const schoolId = stuAccess.schoolId;
 
     const parentRole = await this.prisma.role.findUnique({ where: { code: RoleCode.PARENT } });
     if (!parentRole) throw new BadRequestException('Parent role not initialized.');
 
     const cleanPhone = dto.parentPhone.replace(/[\s\-+]/g, '');
-    const pinHash = await hashSecret(dto.parentPin ?? '1234');
+    const generatedTempPin = dto.parentPin?.trim() || generateTemporaryPin(6);
+    const pinHash = await hashSecret(generatedTempPin);
+    let createdNewParent = false;
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       let parentUser = await tx.user.findFirst({ where: { schoolId, phone: cleanPhone } });
       if (!parentUser) {
         parentUser = await tx.user.create({
@@ -375,6 +495,7 @@ export class ProfilesService {
             isActive: true,
           },
         });
+        createdNewParent = !dto.parentPin;
       } else if (dto.parentFullName?.trim() && parentUser.fullName !== dto.parentFullName.trim()) {
         parentUser = await tx.user.update({
           where: { id: parentUser.id },
@@ -382,7 +503,7 @@ export class ProfilesService {
         });
       }
 
-      // Replace any previous parent links so only the latest updated parent stays linked across modules
+      // Replace any previous parent links for THIS student while preserving other siblings on the parent account
       await tx.parentStudentLink.deleteMany({
         where: {
           schoolId,
@@ -414,5 +535,22 @@ export class ProfilesService {
         },
       });
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'PARENT_LINK',
+      entityType: 'PARENT',
+      entityId: result.parentUserId,
+      classId: stuAccess.classId,
+      sectionId: stuAccess.sectionId,
+      description: `Linked parent ${result.parentUser.fullName} to student ${stuAccess.fullName}.`,
+    });
+
+    return {
+      ...result,
+      temporaryPin: createdNewParent ? generatedTempPin : null,
+    };
   }
 }

@@ -34,7 +34,7 @@ export const AlertsPage: React.FC = () => {
   );
   const [sectionIds, setSectionIds] = useState<string[]>([]);
 
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isAdmin = user?.role === 'PRINCIPAL' || user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
   const canPublish = isAdmin && hasPermission('ALERT_PUBLISH');
   const canModifyAlert = (_alert: AnnouncementItem) => canPublish;
 

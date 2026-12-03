@@ -21,7 +21,11 @@ export const TimetablePage: React.FC = () => {
   const { user, activeStudent } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
-  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isAdmin =
+    user?.role === 'PRINCIPAL' ||
+    user?.role === 'SCHOOL_ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'VICE_PRINCIPAL';
   const isTeacher = user?.role === 'TEACHER';
   const canManage = hasPermission('TIMETABLE_MANAGE');
 

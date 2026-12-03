@@ -1,39 +1,92 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
-import { RoleCode } from '@shared/enums';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
+import { RoleCode, StudentStatus } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { getStudentOrParentSectionIds, resolveEffectiveSchoolId } from '@shared/utils';
-import { CreateClassDto, CreateSectionDto, UpdateClassDto, UpdateSectionDto } from './classes.dto';
+import {
+  assertSectionAccess,
+  assertStudentAccess,
+  getStudentOrParentSectionIds,
+  inferClassDisplayOrder,
+  isFullSchoolAdmin,
+  isSecretaryAllowedClass,
+  isVicePrincipalAllowedClass,
+  normalizeClassKey,
+  resolveEffectiveSchoolId,
+} from '@shared/utils';
+import { CreateClassDto, CreateSectionDto, PromoteStudentsDto, UpdateClassDto, UpdateSectionDto } from './classes.dto';
 
 @Injectable()
 export class ClassesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLogs: AuditLogsService,
+  ) {}
 
   async listClasses(user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
 
     let sectionIdFilterClause = Prisma.empty;
-    if (user.role === RoleCode.TEACHER) {
-      sectionIdFilterClause = user.assignedSectionIds.length
-        ? Prisma.sql`AND sec.id IN (${Prisma.join(user.assignedSectionIds)})`
+    let classFilterClause = Prisma.empty;
+
+    if (isFullSchoolAdmin(user)) {
+      // Full school access: return both active and inactive classes for admin management
+    } else if (user.role === RoleCode.VICE_PRINCIPAL) {
+      const vpClassIds = user.assignedClassIds ?? [];
+      classFilterClause = vpClassIds.length
+        ? Prisma.sql`AND sc.is_active = true AND sc.id IN (${Prisma.join(vpClassIds)})`
         : Prisma.sql`AND 1 = 0`;
+    } else if (user.role === RoleCode.SECRETARY) {
+      const secClassIds = user.assignedClassIds ?? [];
+      classFilterClause = secClassIds.length
+        ? Prisma.sql`AND sc.is_active = true AND sc.id IN (${Prisma.join(secClassIds)})`
+        : Prisma.sql`AND 1 = 0`;
+    } else if (user.role === RoleCode.TEACHER) {
+      if (user.assignedSectionIds.length === 0) {
+        return [];
+      }
+      sectionIdFilterClause = Prisma.sql`AND sec.id IN (${Prisma.join(user.assignedSectionIds)})`;
+      classFilterClause = Prisma.sql`AND sc.is_active = true AND EXISTS (
+        SELECT 1 FROM sections s2
+        WHERE s2.class_id = sc.id AND s2.school_id = ${schoolId} AND s2.id IN (${Prisma.join(user.assignedSectionIds)})
+      )`;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       const ids = await withDbConnectionRetry(() => getStudentOrParentSectionIds(this.prisma, user));
-      sectionIdFilterClause = ids.length
-        ? Prisma.sql`AND sec.id IN (${Prisma.join(ids)})`
-        : Prisma.sql`AND 1 = 0`;
+      if (ids.length === 0) {
+        return [];
+      }
+      sectionIdFilterClause = Prisma.sql`AND sec.id IN (${Prisma.join(ids)})`;
+      classFilterClause = Prisma.sql`AND sc.is_active = true AND EXISTS (
+        SELECT 1 FROM sections s2
+        WHERE s2.class_id = sc.id AND s2.school_id = ${schoolId} AND s2.id IN (${Prisma.join(ids)})
+      )`;
     }
 
-    return withDbConnectionRetry(() =>
+    const rows = await withDbConnectionRetry(() =>
       this.prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
         SELECT
           sc.id,
           sc.school_id AS "schoolId",
           sc.name,
           sc.display_order AS "displayOrder",
+          sc.is_active AS "isActive",
           sc.created_at AS "createdAt",
           sc.updated_at AS "updatedAt",
+          (
+            SELECT json_build_object(
+              'id', sca.id,
+              'staffId', sca.staff_id,
+              'employeeCode', secsp.employee_code,
+              'fullName', secu.full_name,
+              'userId', secu.id
+            )
+            FROM secretary_class_assignments sca
+            INNER JOIN staff_profiles secsp ON secsp.id = sca.staff_id
+            INNER JOIN users secu ON secu.id = secsp.user_id
+            WHERE sca.class_id = sc.id AND sca.school_id = ${schoolId} AND secsp.is_active = true
+            LIMIT 1
+          ) AS "secretaryAssignment",
           COALESCE(
             (
               SELECT json_agg(
@@ -78,9 +131,21 @@ export class ClassesService {
           ) AS "sections"
         FROM school_classes sc
         WHERE sc.school_id = ${schoolId}
+          ${classFilterClause}
         ORDER BY sc.display_order ASC, sc.name ASC
       `),
     );
+
+    if (user.role === RoleCode.VICE_PRINCIPAL) {
+      return rows.filter((c) =>
+        isVicePrincipalAllowedClass({
+          name: String(c.name ?? ''),
+          displayOrder: typeof c.displayOrder === 'number' ? c.displayOrder : undefined,
+        }),
+      );
+    }
+
+    return rows;
   }
 
   async listSections(user: AuthUser, academicYearId?: string, schoolIdParam?: string) {
@@ -88,17 +153,21 @@ export class ClassesService {
 
     const where: Record<string, unknown> = {
       schoolId,
+      schoolClass: { isActive: true },
       ...(academicYearId ? { academicYearId } : {}),
     };
 
-    if (user.role === RoleCode.TEACHER) {
+    if (user.role === RoleCode.VICE_PRINCIPAL || user.role === RoleCode.SECRETARY) {
+      const allowedClassIds = user.assignedClassIds ?? [];
+      where.classId = { in: allowedClassIds.length ? allowedClassIds : ['__none__'] };
+    } else if (user.role === RoleCode.TEACHER) {
       where.id = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       const ids = await getStudentOrParentSectionIds(this.prisma, user);
       where.id = { in: ids.length ? ids : ['__none__'] };
     }
 
-    return withDbConnectionRetry(() =>
+    const sections = await withDbConnectionRetry(() =>
       this.prisma.section.findMany({
         where,
         include: {
@@ -112,17 +181,52 @@ export class ClassesService {
         orderBy: [{ schoolClass: { displayOrder: 'asc' } }, { name: 'asc' }],
       }),
     );
+
+    if (user.role === RoleCode.VICE_PRINCIPAL) {
+      return sections.filter((s) => isVicePrincipalAllowedClass(s.schoolClass));
+    }
+    return sections;
   }
 
   async createClass(dto: CreateClassDto, user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
-    return this.prisma.schoolClass.create({
+    const trimmedName = dto.name.trim();
+    if (!trimmedName) {
+      throw new BadRequestException('Class name cannot be empty.');
+    }
+
+    const targetKey = normalizeClassKey(trimmedName);
+    const existingClasses = await this.prisma.schoolClass.findMany({
+      where: { schoolId },
+      select: { id: true, name: true },
+    });
+    const duplicate = existingClasses.find((c) => normalizeClassKey(c.name) === targetKey);
+    if (duplicate) {
+      throw new ConflictException(`Class "${duplicate.name}" already exists (duplicate classes are not allowed).`);
+    }
+
+    const displayOrder = dto.displayOrder ?? inferClassDisplayOrder(trimmedName);
+    const created = await this.prisma.schoolClass.create({
       data: {
         schoolId,
-        name: dto.name.trim(),
-        displayOrder: dto.displayOrder ?? 0,
+        name: trimmedName,
+        displayOrder,
+        isActive: true,
       },
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'CLASS_CREATE',
+      entityType: 'CLASS',
+      entityId: created.id,
+      classId: created.id,
+      description: `Created class "${created.name}".`,
+    });
+
+    return created;
   }
 
   async createSection(dto: CreateSectionDto, user: AuthUser, schoolIdParam?: string) {
@@ -141,16 +245,21 @@ export class ClassesService {
         throw new BadRequestException('No active academic year found for this school.');
       }
       academicYearId = currentYear.id;
+    } else {
+      const year = await this.prisma.academicYear.findFirst({
+        where: { id: academicYearId, schoolId },
+      });
+      if (!year) throw new BadRequestException('Academic year does not belong to this school.');
     }
 
     if (dto.classTeacherId) {
       const teacher = await this.prisma.staffProfile.findFirst({
-        where: { id: dto.classTeacherId, schoolId },
+        where: { id: dto.classTeacherId, schoolId, isActive: true },
       });
       if (!teacher) throw new BadRequestException('Class teacher does not belong to this school.');
     }
 
-    return this.prisma.section.create({
+    const section = await this.prisma.section.create({
       data: {
         schoolId,
         classId: dto.classId,
@@ -160,6 +269,20 @@ export class ClassesService {
       },
       include: { schoolClass: true, academicYear: true },
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'SECTION_CREATE',
+      entityType: 'SECTION',
+      entityId: section.id,
+      classId: section.classId,
+      sectionId: section.id,
+      description: `Created section ${section.schoolClass.name} - ${section.name}.`,
+    });
+
+    return section;
   }
 
   async updateClass(id: string, dto: UpdateClassDto, user: AuthUser) {
@@ -173,21 +296,163 @@ export class ClassesService {
     }
 
     if (trimmedName && trimmedName !== existing.name) {
-      const duplicate = await this.prisma.schoolClass.findFirst({
-        where: { schoolId, name: trimmedName, id: { not: id } },
+      const targetKey = normalizeClassKey(trimmedName);
+      const others = await this.prisma.schoolClass.findMany({
+        where: { schoolId, id: { not: id } },
+        select: { id: true, name: true },
       });
+      const duplicate = others.find((c) => normalizeClassKey(c.name) === targetKey);
       if (duplicate) {
-        throw new BadRequestException(`Class "${trimmedName}" already exists.`);
+        throw new ConflictException(`Class "${duplicate.name}" already exists.`);
       }
     }
 
-    return this.prisma.schoolClass.update({
+    const updated = await this.prisma.schoolClass.update({
       where: { id },
       data: {
         ...(trimmedName !== undefined ? { name: trimmedName } : {}),
         ...(dto.displayOrder !== undefined ? { displayOrder: dto.displayOrder } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: dto.isActive === false ? 'CLASS_DEACTIVATE' : dto.isActive === true ? 'CLASS_ACTIVATE' : 'CLASS_UPDATE',
+      entityType: 'CLASS',
+      entityId: updated.id,
+      classId: updated.id,
+      description: `Updated class "${updated.name}"${dto.isActive !== undefined ? ` (active=${dto.isActive})` : ''}.`,
+    });
+
+    return updated;
+  }
+
+  async assignSecretary(classId: string, staffId: string | null, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const schoolClass = await this.prisma.schoolClass.findFirst({
+      where: { id: classId, schoolId },
+    });
+    if (!schoolClass) throw new NotFoundException('Class not found in this school.');
+
+    if (staffId && !isSecretaryAllowedClass(schoolClass)) {
+      throw new BadRequestException(
+        `Class "${schoolClass.name}" (Classes 11 and 12) must be managed directly by the Principal and cannot be assigned to Secretary Staff.`,
+      );
+    }
+
+    if (!staffId) {
+      await this.prisma.secretaryClassAssignment.deleteMany({
+        where: { schoolId, classId },
+      });
+      await this.auditLogs.log({
+        schoolId,
+        actorUserId: user.userId,
+        actorRole: user.role,
+        action: 'CLASS_SECRETARY_UNASSIGN',
+        entityType: 'CLASS',
+        entityId: classId,
+        classId,
+        description: `Unassigned Secretary Staff from class "${schoolClass.name}".`,
+      });
+      return { classId, secretaryAssignment: null };
+    }
+
+    const staff = await this.prisma.staffProfile.findFirst({
+      where: { id: staffId, schoolId, isActive: true },
+      include: {
+        user: { select: { id: true, fullName: true, role: { select: { code: true } } } },
+      },
+    });
+    if (!staff) throw new NotFoundException('Staff profile not found in this school.');
+    if (staff.user.role.code !== RoleCode.SECRETARY) {
+      throw new BadRequestException('Selected staff member must hold the SECRETARY role.');
+    }
+
+    const assignment = await this.prisma.secretaryClassAssignment.upsert({
+      where: { schoolId_classId: { schoolId, classId } },
+      update: { staffId: staff.id },
+      create: { schoolId, staffId: staff.id, classId },
+      include: {
+        staff: {
+          include: { user: { select: { id: true, fullName: true } } },
+        },
+        schoolClass: true,
+      },
+    });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'CLASS_SECRETARY_ASSIGN',
+      entityType: 'CLASS',
+      entityId: classId,
+      classId,
+      description: `Assigned ${staff.user.fullName} (${staff.employeeCode}) to class "${schoolClass.name}".`,
+      metadata: { staffId: staff.id },
+    });
+
+    return assignment;
+  }
+
+  async promoteStudents(dto: PromoteStudentsDto, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const targetSection = await this.prisma.section.findFirst({
+      where: { id: dto.targetSectionId, schoolId },
+      include: { schoolClass: true, academicYear: true },
+    });
+    if (!targetSection) {
+      throw new NotFoundException('Target section not found in this school.');
+    }
+    if (!targetSection.schoolClass.isActive) {
+      throw new BadRequestException('Cannot promote students into an inactive class.');
+    }
+
+    await assertSectionAccess(this.prisma, user, targetSection.id);
+
+    const students = await Promise.all(
+      dto.studentIds.map((studentId) =>
+        assertStudentAccess(this.prisma, user, studentId, { allowInactiveForStaff: true }),
+      ),
+    );
+
+    const updatedCount = await this.prisma.$transaction(async (tx) => {
+      const res = await tx.studentProfile.updateMany({
+        where: { schoolId, id: { in: students.map((s) => s.id) } },
+        data: {
+          sectionId: targetSection.id,
+          academicYearId: targetSection.academicYearId,
+          status: StudentStatus.ACTIVE,
+          isActive: true,
+        },
+      });
+      return res.count;
+    });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'STUDENT_PROMOTE',
+      entityType: 'STUDENT',
+      classId: targetSection.classId,
+      sectionId: targetSection.id,
+      description: `Promoted ${updatedCount} student(s) to ${targetSection.schoolClass.name} - ${targetSection.name} (${targetSection.academicYear.name}).`,
+      metadata: { studentIds: dto.studentIds, targetSectionId: targetSection.id },
+    });
+
+    return {
+      promotedCount: updatedCount,
+      targetSection: {
+        id: targetSection.id,
+        name: targetSection.name,
+        className: targetSection.schoolClass.name,
+        academicYearName: targetSection.academicYear.name,
+      },
+    };
   }
 
   async updateSection(id: string, dto: UpdateSectionDto, user: AuthUser) {
@@ -210,7 +475,7 @@ export class ClassesService {
 
     if (dto.classTeacherId) {
       const teacher = await this.prisma.staffProfile.findFirst({
-        where: { id: dto.classTeacherId, schoolId },
+        where: { id: dto.classTeacherId, schoolId, isActive: true },
       });
       if (!teacher) throw new BadRequestException('Class teacher does not belong to this school.');
     }
@@ -224,7 +489,11 @@ export class ClassesService {
         })
       : null;
 
-    const targetClassIdForDuplicateCheck = existingTargetClass ? existingTargetClass.id : isClassNameChanging ? null : section.classId;
+    const targetClassIdForDuplicateCheck = existingTargetClass
+      ? existingTargetClass.id
+      : isClassNameChanging
+        ? null
+        : section.classId;
 
     if (targetClassIdForDuplicateCheck) {
       const duplicateSection = await this.prisma.section.findFirst({
@@ -243,12 +512,11 @@ export class ClassesService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       let nextClassId = section.classId;
 
       if (isClassNameChanging && trimmedClassName) {
         if (existingTargetClass) {
-          // Move this section into the existing target class (when section name is distinct)
           nextClassId = existingTargetClass.id;
         } else {
           const siblingCount = await tx.section.count({
@@ -261,14 +529,19 @@ export class ClassesService {
             });
           } else {
             const createdClass = await tx.schoolClass.create({
-              data: { schoolId, name: trimmedClassName, displayOrder: section.schoolClass.displayOrder },
+              data: {
+                schoolId,
+                name: trimmedClassName,
+                displayOrder: inferClassDisplayOrder(trimmedClassName),
+                isActive: true,
+              },
             });
             nextClassId = createdClass.id;
           }
         }
       }
 
-      const updated = await tx.section.update({
+      const saved = await tx.section.update({
         where: { id },
         data: {
           ...(nextClassId !== section.classId ? { classId: nextClassId } : {}),
@@ -287,7 +560,21 @@ export class ClassesService {
         }
       }
 
-      return updated;
+      return saved;
     });
+
+    await this.auditLogs.log({
+      schoolId,
+      actorUserId: user.userId,
+      actorRole: user.role,
+      action: 'SECTION_UPDATE',
+      entityType: 'SECTION',
+      entityId: updated.id,
+      classId: updated.classId,
+      sectionId: updated.id,
+      description: `Updated section ${updated.schoolClass.name} - ${updated.name}.`,
+    });
+
+    return updated;
   }
 }

@@ -28,7 +28,7 @@ export class UsersController {
     return this.usersService.requestAccountDeletion(user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('USER_MANAGE')
   @AllowCrossTenant()
   @Get()
@@ -36,7 +36,7 @@ export class UsersController {
     return this.usersService.findAll(query, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('USER_MANAGE')
   @AllowCrossTenant()
   @Get(':id')
@@ -44,7 +44,7 @@ export class UsersController {
     return this.usersService.findOne(id, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('USER_MANAGE')
   @AllowCrossTenant()
   @Post()
@@ -52,7 +52,7 @@ export class UsersController {
     return this.usersService.create(dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequirePermissions('USER_MANAGE')
   @AllowCrossTenant()
   @Patch(':id')
