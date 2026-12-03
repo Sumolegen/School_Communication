@@ -11,4 +11,5 @@ export interface AuthUser {
   studentId?: string | null;
   linkedStudentIds: string[];
   assignedSectionIds: string[];
+  assignedClassIds?: string[];
 }
