@@ -10,7 +10,7 @@ import { AnnouncementsService } from './announcements.service';
 
 @Controller('announcements')
 export class AnnouncementsController {
-  constructor(private readonly announcementsService: AnnouncementsService) {}
+  constructor(private readonly announcementsService: AnnouncementsService) { }
 
   @Get()
   list(@Query() query: AnnouncementsQueryDto, @CurrentUser() user: AuthUser) {

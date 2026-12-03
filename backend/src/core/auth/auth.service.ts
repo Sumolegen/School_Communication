@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { PermissionsService } from '@core/permissions/permissions.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -36,9 +36,11 @@ export class AuthService {
 
   private async resolveSchoolByCode(schoolCode?: string) {
     if (!schoolCode || !schoolCode.trim()) return null;
-    const school = await this.prisma.school.findUnique({
-      where: { schoolCode: schoolCode.trim().toUpperCase() },
-    });
+    const school = await withDbConnectionRetry(() =>
+      this.prisma.school.findUnique({
+        where: { schoolCode: schoolCode.trim().toUpperCase() },
+      }),
+    );
     if (!school) {
       throw new UnauthorizedException('Invalid school code.');
     }
@@ -52,10 +54,12 @@ export class AuthService {
     const phone = this.normalizePhone(phoneInput);
     if (schoolCode && schoolCode.trim()) {
       const school = await this.resolveSchoolByCode(schoolCode);
-      const user = await this.prisma.user.findFirst({
-        where: { schoolId: school!.id, phone },
-        include: { role: true, school: true },
-      });
+      const user = await withDbConnectionRetry(() =>
+        this.prisma.user.findFirst({
+          where: { schoolId: school!.id, phone },
+          include: { role: true, school: true },
+        }),
+      );
       if (!user || !user.isPreRegistered || !user.isActive) {
         throw new UnauthorizedException('This mobile number is not pre-registered or active for this school.');
       }
@@ -63,10 +67,12 @@ export class AuthService {
     }
 
     // Without schoolCode: match unique active user or Super Admin
-    const users = await this.prisma.user.findMany({
-      where: { phone, isPreRegistered: true, isActive: true },
-      include: { role: true, school: true },
-    });
+    const users = await withDbConnectionRetry(() =>
+      this.prisma.user.findMany({
+        where: { phone, isPreRegistered: true, isActive: true },
+        include: { role: true, school: true },
+      }),
+    );
 
     if (users.length === 0) {
       throw new UnauthorizedException('Mobile number is not pre-registered. Contact your School Admin.');
