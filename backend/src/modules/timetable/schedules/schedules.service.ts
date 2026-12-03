@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -9,25 +9,38 @@ import { BulkUpsertTimetableDto, CreateTimetableEntryDto } from './schedules.dto
 export class SchedulesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async getSchedule(user: AuthUser, sectionId?: string, teacherStaffId?: string) {
+  async getSchedule(user: AuthUser, sectionId?: string, teacherStaffId?: string, scope?: string) {
     const schoolId = resolveEffectiveSchoolId(user);
-
-    if (sectionId) {
-      await assertSectionAccess(this.prisma, user, sectionId);
-    }
-
     const where: Record<string, unknown> = { schoolId };
 
-    if (sectionId) {
-      where.sectionId = sectionId;
-    } else if (user.role === RoleCode.TEACHER && user.staffId) {
-      where.teacherStaffId = user.staffId;
-      where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
+    if (user.role === RoleCode.TEACHER) {
+      if (teacherStaffId && teacherStaffId !== user.staffId) {
+        throw new ForbiddenException('Teachers can only view their own teaching timetable.');
+      }
+      if (scope === 'MY_SCHEDULE') {
+        where.teacherStaffId = user.staffId ?? '__none__';
+      } else if (sectionId) {
+        await assertSectionAccess(this.prisma, user, sectionId);
+        where.sectionId = sectionId;
+      } else {
+        where.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
+      }
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
-      const allowedSections = await getStudentOrParentSectionIds(this.prisma, user);
-      where.sectionId = { in: allowedSections.length ? allowedSections : ['__none__'] };
-    } else if (teacherStaffId) {
-      where.teacherStaffId = teacherStaffId;
+      if (sectionId) {
+        await assertSectionAccess(this.prisma, user, sectionId);
+        where.sectionId = sectionId;
+      } else {
+        const allowedSections = await getStudentOrParentSectionIds(this.prisma, user);
+        where.sectionId = { in: allowedSections.length ? allowedSections : ['__none__'] };
+      }
+    } else {
+      if (sectionId) {
+        await assertSectionAccess(this.prisma, user, sectionId);
+        where.sectionId = sectionId;
+      }
+      if (teacherStaffId) {
+        where.teacherStaffId = teacherStaffId;
+      }
     }
 
     return this.prisma.timetableEntry.findMany({

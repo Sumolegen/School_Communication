@@ -18,8 +18,9 @@ export class SchedulesController {
     @Query('sectionId') sectionId?: string,
     @Query('class_id') classIdAlias?: string,
     @Query('teacherStaffId') teacherStaffId?: string,
+    @Query('scope') scope?: string,
   ) {
-    return this.schedulesService.getSchedule(user, sectionId ?? classIdAlias, teacherStaffId);
+    return this.schedulesService.getSchedule(user, sectionId ?? classIdAlias, teacherStaffId, scope);
   }
 
   @Roles(RoleCode.SUPER_ADMIN, RoleCode.SCHOOL_ADMIN)

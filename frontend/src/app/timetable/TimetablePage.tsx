@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Clock, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarDays, Clock, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -18,13 +18,18 @@ import { ClassSection, DayOfWeek, StaffMember, SubjectItem, TimetableEntryItem }
 const DAYS: DayOfWeek[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 
 export const TimetablePage: React.FC = () => {
-  const { activeStudent } = useAuth();
+  const { user, activeStudent } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
+  const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
+  const isTeacher = user?.role === 'TEACHER';
   const canManage = hasPermission('TIMETABLE_MANAGE');
 
   const [sections, setSections] = useState<ClassSection[]>([]);
+  const [sectionsLoaded, setSectionsLoaded] = useState(false);
   const [sectionId, setSectionId] = useState(activeStudent?.sectionId ?? '');
+  const [teacherView, setTeacherView] = useState<'SECTION' | 'MY'>('SECTION');
+  const [filterTeacherId, setFilterTeacherId] = useState('');
   const [entries, setEntries] = useState<TimetableEntryItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
@@ -48,18 +53,33 @@ export const TimetablePage: React.FC = () => {
   }, [activeStudent?.sectionId]);
 
   useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    setSectionsLoaded(false);
+
     studentsService
       .listSections()
       .then((list) => {
+        if (cancelled) return;
         setSections(list);
-        if (!sectionId && list[0]) setSectionId(list[0].id);
-        if (!formSectionId && list[0]) setFormSectionId(list[0].id);
+        setSectionId((prev) => {
+          if (activeStudent?.sectionId) return activeStudent.sectionId;
+          if (prev && list.some((s) => s.id === prev)) return prev;
+          return list[0]?.id ?? '';
+        });
+        setFormSectionId((prev) => (prev && list.some((s) => s.id === prev) ? prev : (list[0]?.id ?? '')));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setSections([]);
+      })
+      .finally(() => {
+        if (!cancelled) setSectionsLoaded(true);
+      });
 
     if (canManage) {
       Promise.all([academicsService.listSubjects(), staffService.listStaff({ teachersOnly: true })])
         .then(([subj, st]) => {
+          if (cancelled) return;
           setSubjects(subj);
           setStaffList(st.items);
           if (subj[0]) setSubjectId(subj[0].id);
@@ -67,20 +87,42 @@ export const TimetablePage: React.FC = () => {
         })
         .catch(() => {});
     }
-  }, [canManage]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, canManage, activeStudent?.sectionId]);
 
   const loadSchedule = useCallback(async () => {
+    if (!sectionsLoaded) return;
+    if (isTeacher && teacherView === 'SECTION' && !sectionId) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     setError(null);
     try {
-      const list = await timetableService.getSchedule(sectionId || undefined);
+      const list = isTeacher
+        ? await timetableService.getSchedule(
+            teacherView === 'MY'
+              ? { scope: 'MY_SCHEDULE' }
+              : { scope: 'SECTION', sectionId: sectionId || undefined },
+          )
+        : isAdmin
+          ? await timetableService.getSchedule({
+              sectionId: sectionId || undefined,
+              teacherStaffId: filterTeacherId || undefined,
+            })
+          : await timetableService.getSchedule({ sectionId: sectionId || undefined });
       setEntries(list);
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [sectionId]);
+  }, [sectionsLoaded, isTeacher, isAdmin, teacherView, sectionId, filterTeacherId]);
 
   useEffect(() => {
     void loadSchedule();
@@ -156,24 +198,60 @@ export const TimetablePage: React.FC = () => {
         title="Weekly Timetable"
         subtitle="Day-by-day class schedule displaying period timings, subjects, and teachers"
         actions={
-          canManage && (
-            <Button variant="accent" onClick={openCreateModal}>
-              <Plus size={16} /> Add / Update Period
-            </Button>
-          )
+          <>
+            {isTeacher && (
+              <>
+                <Button variant={teacherView === 'SECTION' ? 'primary' : 'outline'} onClick={() => setTeacherView('SECTION')}>
+                  <Users size={16} /> Section Timetable
+                </Button>
+                <Button variant={teacherView === 'MY' ? 'primary' : 'outline'} onClick={() => setTeacherView('MY')}>
+                  <CalendarDays size={16} /> My Timetable
+                </Button>
+              </>
+            )}
+            {canManage && (
+              <Button variant="accent" onClick={openCreateModal}>
+                <Plus size={16} /> Add / Update Period
+              </Button>
+            )}
+          </>
         }
       />
 
-      {sections.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <select className="select" style={{ width: 'auto', minWidth: 220 }} value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-            <option value="">All / My Schedule</option>
-            {sections.map((sec) => (
-              <option key={sec.id} value={sec.id}>
-                {sec.schoolClass?.name} - {sec.name}
-              </option>
-            ))}
-          </select>
+      {(isAdmin || (isTeacher && teacherView === 'SECTION' && sections.length > 0) || (!isAdmin && !isTeacher && sections.length > 0)) && (
+        <div className="card" style={{ marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          {sections.length > 0 && (
+            <select
+              aria-label="Class and Section"
+              className="select"
+              style={{ width: 'auto', minWidth: 220 }}
+              value={sectionId}
+              onChange={(e) => setSectionId(e.target.value)}
+            >
+              {isAdmin && <option value="">All Sections</option>}
+              {sections.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  {sec.schoolClass?.name} - {sec.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {isAdmin && staffList.length > 0 && (
+            <select
+              aria-label="Teacher"
+              className="select"
+              style={{ width: 'auto', minWidth: 220 }}
+              value={filterTeacherId}
+              onChange={(e) => setFilterTeacherId(e.target.value)}
+            >
+              <option value="">All Teachers</option>
+              {staffList.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.user.fullName}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       )}
 
@@ -181,8 +259,16 @@ export const TimetablePage: React.FC = () => {
         <LoadingState />
       ) : error ? (
         <ErrorState message={error} onRetry={loadSchedule} />
+      ) : isTeacher && teacherView === 'SECTION' && sections.length === 0 ? (
+        <EmptyState title="No class & section assigned" description="Ask your school administrator to assign you to a class section." />
       ) : entries.length === 0 ? (
-        <EmptyState title="No timetable entries yet" />
+        <EmptyState
+          title={
+            isTeacher && teacherView === 'MY'
+              ? 'No teaching periods assigned to you yet'
+              : 'No timetable entries yet'
+          }
+        />
       ) : (
         <div className="grid-3">
           {DAYS.map((day) => {
@@ -207,6 +293,11 @@ export const TimetablePage: React.FC = () => {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, marginTop: 2 }}>
                           <div>
                             <div style={{ fontWeight: 700, color: 'var(--brand-primary)' }}>{item.subject.name}</div>
+                            {(isTeacher && teacherView === 'MY') || (isAdmin && (!sectionId || filterTeacherId)) ? (
+                              <div style={{ fontSize: '0.82rem', color: 'var(--brand-accent)', fontWeight: 600 }}>
+                                {item.section?.schoolClass?.name} - {item.section?.name}
+                              </div>
+                            ) : null}
                             <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{item.teacher.user.fullName}</div>
                           </div>
                           {canManage && (

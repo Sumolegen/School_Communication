@@ -11,11 +11,16 @@ function clearTimetableCache(): void {
 }
 
 export const timetableService = {
-  getSchedule: async (sectionId?: string) => {
-    const cacheKey = `timetable_${sectionId ?? 'me'}`;
+  getSchedule: async (params?: { sectionId?: string; teacherStaffId?: string; scope?: 'SECTION' | 'MY_SCHEDULE' }) => {
+    const query: Record<string, string> = {};
+    if (params?.sectionId) query.sectionId = params.sectionId;
+    if (params?.teacherStaffId) query.teacherStaffId = params.teacherStaffId;
+    if (params?.scope) query.scope = params.scope;
+
+    const cacheKey = `timetable_${params?.scope ?? 'SECTION'}_${params?.sectionId ?? 'all'}_${params?.teacherStaffId ?? 'all'}`;
     try {
       const { data } = await apiClient.get<TimetableEntryItem[]>('/timetable', {
-        params: sectionId ? { sectionId } : undefined,
+        params: Object.keys(query).length ? query : undefined,
       });
       saveOfflineCache(cacheKey, data);
       return data;

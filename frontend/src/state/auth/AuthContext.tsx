@@ -9,7 +9,7 @@ import {
   StudentRecord,
   UserSession,
 } from '@/types';
-import { applySchoolTheme, tokenStorage } from '@/utils';
+import { applySchoolTheme, clearOfflineCaches, tokenStorage } from '@/utils';
 
 export interface AuthContextValue {
   user: UserSession | null;
@@ -89,6 +89,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loginWithPin = useCallback(
     async (payload: LoginPayload) => {
       const res = await authService.loginWithPin(payload);
+      clearOfflineCaches();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
       applySessionPayload(res);
       return res;
@@ -99,6 +100,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const verifyOtp = useCallback(
     async (payload: OtpVerifyPayload) => {
       const res = await authService.verifyOtp(payload);
+      clearOfflineCaches();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
       applySessionPayload(res);
       return res;
@@ -109,6 +111,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signupUser = useCallback(
     async (payload: RegisterUserPayload) => {
       const res = await authService.signupUser(payload);
+      clearOfflineCaches();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
       applySessionPayload(res);
       return res;
@@ -119,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signupSchool = useCallback(
     async (payload: RegisterSchoolPayload) => {
       const res = await authService.signupSchool(payload);
+      clearOfflineCaches();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
       applySessionPayload(res);
       return res;
