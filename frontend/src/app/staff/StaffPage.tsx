@@ -158,6 +158,7 @@ export const StaffPage: React.FC = () => {
                     }
                   }
                   setAssignModal(true);
+                  void loadAssignMetadataLazy();
                 }}
               >
                 <Plus size={16} /> Assign Class / Subject
