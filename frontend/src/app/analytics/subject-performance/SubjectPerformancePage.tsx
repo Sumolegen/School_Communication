@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart } from '@/components/charts/BarChart';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -15,22 +15,32 @@ export const SubjectPerformancePage: React.FC = () => {
   const [items, setItems] = useState<SubjectPerformanceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const sectionsLoadedRef = useRef(false);
 
-  useEffect(() => {
-    studentsService.listSections().then(setSections).catch(() => {});
+  const loadSectionsLazy = useCallback(async () => {
+    if (sectionsLoadedRef.current) return;
+    try {
+      const secList = await studentsService.listSections();
+      sectionsLoadedRef.current = true;
+      setSections(secList);
+    } catch {
+      // Optional section filter; ignore transient background errors
+    }
   }, []);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setItems(await analyticsService.getSubjectPerformance(sectionId || undefined));
+      const res = await analyticsService.getSubjectPerformance(sectionId || undefined);
+      setItems(res);
+      void loadSectionsLazy();
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [sectionId]);
+  }, [sectionId, loadSectionsLazy]);
 
   useEffect(() => {
     void loadAnalytics();

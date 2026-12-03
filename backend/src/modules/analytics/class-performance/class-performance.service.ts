@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { getStudentOrParentSectionIds, resolveEffectiveSchoolId } from '@shared/utils';
@@ -15,28 +15,38 @@ export class ClassPerformanceService {
     if (user.role === RoleCode.TEACHER) {
       allowedSections = user.assignedSectionIds;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
-      allowedSections = await getStudentOrParentSectionIds(this.prisma, user);
+      allowedSections = await withDbConnectionRetry(() => getStudentOrParentSectionIds(this.prisma, user));
     }
 
-    const marks = await this.prisma.examMark.findMany({
-      where: {
-        schoolId,
-        student: { isActive: true },
-        assessment: {
-          ...(examTermId ? { examTermId } : {}),
-          ...(allowedSections !== null
-            ? { sectionId: { in: allowedSections.length ? allowedSections : ['__none__'] } }
-            : {}),
-        },
-      },
-      include: {
-        assessment: {
-          include: {
-            section: { include: { schoolClass: true } },
+    const marks = await withDbConnectionRetry(() =>
+      this.prisma.examMark.findMany({
+        where: {
+          schoolId,
+          student: { isActive: true },
+          assessment: {
+            ...(examTermId ? { examTermId } : {}),
+            ...(allowedSections !== null
+              ? { sectionId: { in: allowedSections.length ? allowedSections : ['__none__'] } }
+              : {}),
           },
         },
-      },
-    });
+        select: {
+          percentage: true,
+          isPassed: true,
+          assessment: {
+            select: {
+              section: {
+                select: {
+                  id: true,
+                  name: true,
+                  schoolClass: { select: { name: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    );
 
     const sectionMap = new Map<
       string,

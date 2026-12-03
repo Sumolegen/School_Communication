@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { AuthUser } from '@shared/interfaces';
 import { assertStudentAccess, calculatePercentage } from '@shared/utils';
 
@@ -11,15 +11,24 @@ export class StudentPerformanceService {
     const studentId = studentIdParam ?? user.linkedStudentIds[0];
     if (!studentId) throw new BadRequestException('studentId is required.');
 
-    const student = await assertStudentAccess(this.prisma, user, studentId);
+    const student = await withDbConnectionRetry(() => assertStudentAccess(this.prisma, user, studentId));
 
-    const marks = await this.prisma.examMark.findMany({
-      where: { schoolId: student.schoolId, studentId: student.id },
-      include: {
-        assessment: { include: { subject: true, examTerm: true } },
-      },
-      orderBy: { assessment: { examDate: 'asc' } },
-    });
+    const marks = await withDbConnectionRetry(() =>
+      this.prisma.examMark.findMany({
+        where: { schoolId: student.schoolId, studentId: student.id },
+        select: {
+          marksObtained: true,
+          assessment: {
+            select: {
+              maxMarks: true,
+              subject: { select: { name: true } },
+              examTerm: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: { assessment: { examDate: 'asc' } },
+      }),
+    );
 
     const subjectAveragesMap = new Map<string, { subjectName: string; obtained: number; max: number; count: number }>();
     const termTrendsMap = new Map<string, { termName: string; obtained: number; max: number }>();

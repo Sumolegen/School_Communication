@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
@@ -53,27 +53,40 @@ export const StaffPage: React.FC = () => {
   const [assignSubjectId, setAssignSubjectId] = useState('');
   const [isClassTeacher, setIsClassTeacher] = useState(false);
   const [submittingAssign, setSubmittingAssign] = useState(false);
+  const metadataLoadedRef = useRef(false);
+
+  const loadAssignMetadataLazy = useCallback(async () => {
+    if (!isAdmin || metadataLoadedRef.current) return;
+    try {
+      const secRes = await studentsService.listSections();
+      const subjRes = await academicsService.listSubjects();
+      metadataLoadedRef.current = true;
+      setSections(secRes);
+      setSubjects(subjRes);
+      if (secRes[0]) {
+        setAssignSectionId((prev) => prev || secRes[0].id);
+      }
+    } catch {
+      // Loaded on demand when Assign modal opens if transient failure occurs
+    }
+  }, [isAdmin]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [staffRes, secRes, subjRes] = await Promise.all([
-        staffService.listStaff(),
-        studentsService.listSections(),
-        academicsService.listSubjects(),
-      ]);
+      const staffRes = await staffService.listStaff();
       setStaffList(staffRes.items);
-      setSections(secRes);
-      setSubjects(subjRes);
-      if (!assignStaffId && staffRes.items[0]) setAssignStaffId(staffRes.items[0].id);
-      if (!assignSectionId && secRes[0]) setAssignSectionId(secRes[0].id);
+      if (staffRes.items[0]) {
+        setAssignStaffId((prev) => prev || staffRes.items[0].id);
+      }
+      void loadAssignMetadataLazy();
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadAssignMetadataLazy]);
 
   useEffect(() => {
     void loadData();

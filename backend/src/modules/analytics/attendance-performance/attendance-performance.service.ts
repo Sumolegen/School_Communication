@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { AttendanceStatus, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { getMonthRange, resolveEffectiveSchoolId } from '@shared/utils';
@@ -24,13 +24,24 @@ export class AttendancePerformanceService {
       where.studentId = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
     }
 
-    const rawRecords = await this.prisma.attendanceRecord.findMany({
-      where,
-      include: {
-        section: { include: { schoolClass: true } },
-      },
-      orderBy: [{ date: 'asc' }, { updatedAt: 'asc' }],
-    });
+    const rawRecords = await withDbConnectionRetry(() =>
+      this.prisma.attendanceRecord.findMany({
+        where,
+        select: {
+          studentId: true,
+          sectionId: true,
+          date: true,
+          status: true,
+          section: {
+            select: {
+              name: true,
+              schoolClass: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: [{ date: 'asc' }, { updatedAt: 'asc' }],
+      }),
+    );
 
     // Keep strictly the latest attendance record per student per day
     const latestDailyMap = new Map<string, (typeof rawRecords)[0]>();

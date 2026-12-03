@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { assertSectionAccess, getStudentOrParentSectionIds, resolveEffectiveSchoolId } from '@shared/utils';
@@ -11,7 +11,7 @@ export class SubjectPerformanceService {
   async getAnalytics(user: AuthUser, sectionId?: string) {
     const schoolId = resolveEffectiveSchoolId(user);
     if (sectionId) {
-      await assertSectionAccess(this.prisma, user, sectionId);
+      await withDbConnectionRetry(() => assertSectionAccess(this.prisma, user, sectionId));
     }
 
     const assessmentFilter: Record<string, unknown> = { schoolId };
@@ -20,23 +20,31 @@ export class SubjectPerformanceService {
     } else if (user.role === RoleCode.TEACHER) {
       assessmentFilter.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
-      const allowed = await getStudentOrParentSectionIds(this.prisma, user);
+      const allowed = await withDbConnectionRetry(() => getStudentOrParentSectionIds(this.prisma, user));
       assessmentFilter.sectionId = { in: allowed.length ? allowed : ['__none__'] };
     }
 
-    const marks = await this.prisma.examMark.findMany({
-      where: {
-        schoolId,
-        student: { isActive: true },
-        assessment: assessmentFilter,
-        ...(user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT
-          ? { studentId: { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] } }
-          : {}),
-      },
-      include: {
-        assessment: { include: { subject: true } },
-      },
-    });
+    const marks = await withDbConnectionRetry(() =>
+      this.prisma.examMark.findMany({
+        where: {
+          schoolId,
+          student: { isActive: true },
+          assessment: assessmentFilter,
+          ...(user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT
+            ? { studentId: { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] } }
+            : {}),
+        },
+        select: {
+          percentage: true,
+          isPassed: true,
+          assessment: {
+            select: {
+              subject: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+    );
 
     const subjectMap = new Map<
       string,
