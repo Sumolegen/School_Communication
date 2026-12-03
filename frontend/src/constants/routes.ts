@@ -22,7 +22,6 @@ export const ROUTES = {
   REPORT_CARDS: '/academics/report-cards',
   PERFORMANCE: '/academics/performance',
   ANALYTICS_STUDENT: '/analytics/student-performance',
-  ANALYTICS_SUBJECT: '/analytics/subject-performance',
   ANALYTICS_CLASS: '/analytics/class-performance',
   ANALYTICS_ATTENDANCE: '/analytics/attendance-performance',
   STUDENTS: '/students',

@@ -90,12 +90,16 @@ export const MarksPage: React.FC = () => {
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [studentMarks, setStudentMarks] = useState<ExamMarkItem[]>([]);
 
-  // Teacher marks entry state (assessment-wise)
+  // Teacher marks entry state (student + exam -> all subjects)
   const [mode, setMode] = useState<'VIEW' | 'ENTER'>(canEnter ? 'ENTER' : 'VIEW');
   const [assessments, setAssessments] = useState<AssessmentItem[]>([]);
-  const [selectedAssessmentId, setSelectedAssessmentId] = useState('');
-  const [sectionStudents, setSectionStudents] = useState<StudentRecord[]>([]);
+  const [teacherStudents, setTeacherStudents] = useState<StudentRecord[]>([]);
+  const [selectedTeacherStudentId, setSelectedTeacherStudentId] = useState('');
+  const [selectedViewStudentId, setSelectedViewStudentId] = useState('');
+  const [selectedTeacherTermId, setSelectedTeacherTermId] = useState('');
+  const [teacherStudentMarks, setTeacherStudentMarks] = useState<ExamMarkItem[]>([]);
   const [draftScores, setDraftScores] = useState<Record<string, { marks: string; remarks: string }>>({});
+  const [metadataLoaded, setMetadataLoaded] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -103,16 +107,25 @@ export const MarksPage: React.FC = () => {
 
   const loadMetadata = useCallback(async () => {
     try {
-      const [termList, assessmentList, subjectList, sectionList] = await Promise.all([
+      const [termList, assessmentList, subjectList, sectionList, teacherStuRes] = await Promise.all([
         academicsService.listExamTerms(),
         canEnter ? academicsService.listAssessments() : Promise.resolve([]),
-        isAdmin ? academicsService.listSubjects() : Promise.resolve([]),
+        isAdmin || canEnter ? academicsService.listSubjects() : Promise.resolve([]),
         isAdmin ? studentsService.listSections() : Promise.resolve([]),
+        canEnter ? studentsService.listStudents({ limit: 100 }) : Promise.resolve(null),
       ]);
       setTerms(termList);
       if (canEnter) {
+        const myStudents = teacherStuRes?.items ?? [];
         setAssessments(assessmentList);
-        setSelectedAssessmentId((prev) => prev || assessmentList[0]?.id || '');
+        setSubjects(subjectList);
+        setTeacherStudents(myStudents);
+        setSelectedTeacherStudentId((prev) =>
+          myStudents.some((s) => s.id === prev) ? prev : (myStudents[0]?.id ?? ''),
+        );
+        setSelectedTeacherTermId((prev) =>
+          termList.some((t) => t.id === prev) ? prev : (termList[0]?.id ?? ''),
+        );
       }
       if (isAdmin) {
         setSubjects(subjectList);
@@ -121,6 +134,8 @@ export const MarksPage: React.FC = () => {
       }
     } catch {
       // handled in data fetchers
+    } finally {
+      setMetadataLoaded(true);
     }
   }, [canEnter, isAdmin]);
 
@@ -186,12 +201,13 @@ export const MarksPage: React.FC = () => {
       await loadAdminStudentMarks();
       return;
     }
+    if (canEnter && !metadataLoaded) return;
 
     setLoading(true);
     setError(null);
     try {
       const data = await academicsService.listMarks({
-        studentId: activeStudent?.id,
+        studentId: canEnter ? (selectedViewStudentId || undefined) : activeStudent?.id,
         termId: selectedTermId || undefined,
       });
       setMarks(data);
@@ -200,27 +216,50 @@ export const MarksPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, loadAdminStudentMarks, activeStudent?.id, selectedTermId]);
+  }, [isAdmin, loadAdminStudentMarks, canEnter, metadataLoaded, selectedViewStudentId, activeStudent?.id, selectedTermId]);
 
-  const loadAssessmentStudents = useCallback(async () => {
-    const assessment = assessments.find((a) => a.id === selectedAssessmentId);
-    if (!assessment) {
+  const selectedTeacherStudent = teacherStudents.find((s) => s.id === selectedTeacherStudentId);
+  const selectedTeacherTerm = terms.find((t) => t.id === selectedTeacherTermId);
+
+  const getSubjectBounds = (subjId: string) => {
+    const assessment = assessments.find(
+      (a) =>
+        a.subjectId === subjId &&
+        a.examTermId === selectedTeacherTermId &&
+        (!selectedTeacherStudent || a.sectionId === selectedTeacherStudent.sectionId),
+    );
+    const savedMark = teacherStudentMarks.find((m) => m.assessment?.subjectId === subjId);
+    const maxMarks = assessment?.maxMarks ?? savedMark?.assessment?.maxMarks ?? 100;
+    const passMarks = assessment?.passMarks ?? savedMark?.assessment?.passMarks ?? 35;
+    return { maxMarks, passMarks, savedMark };
+  };
+
+  const loadTeacherStudentExamMarks = useCallback(async () => {
+    if (!metadataLoaded) return;
+    if (!selectedTeacherStudentId || !selectedTeacherTermId) {
+      setTeacherStudentMarks([]);
+      setDraftScores({});
       setLoading(false);
       return;
     }
+
     setLoading(true);
     setError(null);
     try {
-      const [stuRes, existingMarks] = await Promise.all([
-        studentsService.listStudents({ sectionId: assessment.sectionId, limit: 100 }),
-        academicsService.listMarks({ assessmentId: assessment.id }),
-      ]);
-      setSectionStudents(stuRes.items);
-      const existingMap = new Map(existingMarks.map((m) => [m.studentId, m]));
+      const existingMarks = await academicsService.listMarks({
+        studentId: selectedTeacherStudentId,
+        termId: selectedTeacherTermId,
+      });
+      setTeacherStudentMarks(existingMarks);
+      const existingBySubject = new Map(
+        existingMarks
+          .filter((m) => m.assessment?.subjectId)
+          .map((m) => [m.assessment!.subjectId, m]),
+      );
       const nextDraft: Record<string, { marks: string; remarks: string }> = {};
-      for (const stu of stuRes.items) {
-        const m = existingMap.get(stu.id);
-        nextDraft[stu.id] = {
+      for (const subj of activeSubjects) {
+        const m = existingBySubject.get(subj.id);
+        nextDraft[subj.id] = {
           marks: m ? String(m.marksObtained) : '',
           remarks: m?.remarks ?? '',
         };
@@ -231,17 +270,17 @@ export const MarksPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [assessments, selectedAssessmentId]);
+  }, [metadataLoaded, selectedTeacherStudentId, selectedTeacherTermId, activeSubjects]);
 
   useEffect(() => {
     if (isAdmin) {
       void loadAdminStudentMarks();
     } else if (mode === 'ENTER' && canEnter) {
-      void loadAssessmentStudents();
+      void loadTeacherStudentExamMarks();
     } else {
       void loadViewMarks();
     }
-  }, [isAdmin, mode, canEnter, loadAdminStudentMarks, loadAssessmentStudents, loadViewMarks]);
+  }, [isAdmin, mode, canEnter, loadAdminStudentMarks, loadTeacherStudentExamMarks, loadViewMarks]);
 
   const getCellMark = (subjectId: string, col: ExamColumn): ExamMarkItem | undefined =>
     studentMarks.find(
@@ -253,27 +292,55 @@ export const MarksPage: React.FC = () => {
     );
 
   const handleSaveMarks = async () => {
-    const assessment = assessments.find((a) => a.id === selectedAssessmentId);
-    if (!assessment) return;
+    if (!selectedTeacherStudent || !selectedTeacherTerm) return;
 
-    const entries = Object.entries(draftScores)
-      .filter(([, val]) => val.marks.trim() !== '')
-      .map(([studentId, val]) => ({
-        studentId,
-        marksObtained: Number(val.marks),
+    const entries: Array<{
+      examTermId: string;
+      termType: ExamTermType;
+      termName: string;
+      subjectId: string;
+      marksObtained: number;
+      maxMarks: number;
+      passMarks: number;
+      remarks?: string;
+    }> = [];
+
+    for (const subj of activeSubjects) {
+      const val = draftScores[subj.id];
+      if (!val || val.marks.trim() === '') continue;
+      const marksObtained = Number(val.marks);
+      const { maxMarks, passMarks } = getSubjectBounds(subj.id);
+      if (Number.isNaN(marksObtained) || marksObtained < 0 || marksObtained > maxMarks) {
+        showToast('error', `${subj.name}: marks must be between 0 and ${maxMarks}.`);
+        return;
+      }
+      entries.push({
+        examTermId: selectedTeacherTerm.id,
+        termType: selectedTeacherTerm.termType,
+        termName: selectedTeacherTerm.name,
+        subjectId: subj.id,
+        marksObtained,
+        maxMarks,
+        passMarks,
         remarks: val.remarks.trim() || undefined,
-      }));
+      });
+    }
 
     if (entries.length === 0) {
-      showToast('error', 'Enter marks for at least one student.');
+      showToast('error', 'Enter marks for at least one subject.');
       return;
     }
 
     setSaving(true);
     try {
-      const res = await academicsService.bulkEnterMarks({ assessmentId: assessment.id, entries });
-      showToast('success', `Saved marks for ${res.savedCount} student(s).`);
-      await loadAssessmentStudents();
+      const res = await academicsService.saveStudentMarksMatrix({
+        studentId: selectedTeacherStudent.id,
+        entries,
+      });
+      showToast('success', `Saved marks for ${res.savedCount} subject(s).`);
+      const updatedAssessments = await academicsService.listAssessments().catch(() => assessments);
+      setAssessments(updatedAssessments);
+      await loadTeacherStudentExamMarks();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     } finally {
@@ -510,19 +577,51 @@ export const MarksPage: React.FC = () => {
       ) : mode === 'ENTER' && canEnter ? (
         <>
           <div className="card" style={{ marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <select
-              className="select"
-              style={{ width: 'auto', minWidth: 280 }}
-              value={selectedAssessmentId}
-              onChange={(e) => setSelectedAssessmentId(e.target.value)}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <select
+                aria-label="Student Name"
+                className="select"
+                style={{ width: 'auto', minWidth: 240 }}
+                value={selectedTeacherStudentId}
+                onChange={(e) => setSelectedTeacherStudentId(e.target.value)}
+                disabled={teacherStudents.length === 0}
+              >
+                {teacherStudents.length === 0 ? (
+                  <option value="">No students in your section</option>
+                ) : (
+                  teacherStudents.map((stu) => (
+                    <option key={stu.id} value={stu.id}>
+                      {stu.fullName} ({stu.rollNo ? `Roll #${stu.rollNo}` : stu.admissionNo})
+                    </option>
+                  ))
+                )}
+              </select>
+
+              <select
+                aria-label="Exam"
+                className="select"
+                style={{ width: 'auto', minWidth: 220 }}
+                value={selectedTeacherTermId}
+                onChange={(e) => setSelectedTeacherTermId(e.target.value)}
+                disabled={terms.length === 0}
+              >
+                {terms.length === 0 ? (
+                  <option value="">No exams configured</option>
+                ) : (
+                  terms.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            <Button
+              variant="accent"
+              onClick={handleSaveMarks}
+              disabled={saving || !selectedTeacherStudentId || !selectedTeacherTermId || activeSubjects.length === 0}
             >
-              {assessments.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.title} ({a.section?.schoolClass?.name} {a.section?.name} • Max {a.maxMarks})
-                </option>
-              ))}
-            </select>
-            <Button variant="accent" onClick={handleSaveMarks} disabled={saving || sectionStudents.length === 0}>
               <Save size={16} /> {saving ? 'Saving...' : 'Save All Marks'}
             </Button>
           </div>
@@ -530,48 +629,93 @@ export const MarksPage: React.FC = () => {
           {loading ? (
             <LoadingState />
           ) : error ? (
-            <ErrorState message={error} onRetry={loadAssessmentStudents} />
-          ) : sectionStudents.length === 0 ? (
-            <EmptyState title="No students found in this assessment section" />
+            <ErrorState message={error} onRetry={loadTeacherStudentExamMarks} />
+          ) : teacherStudents.length === 0 ? (
+            <EmptyState
+              title="No students found in your section"
+              description="Records will appear here once students are enrolled in your assigned section."
+            />
+          ) : terms.length === 0 ? (
+            <EmptyState
+              title="No exams configured yet"
+              description="Ask your school administrator to create an exam first."
+            />
+          ) : activeSubjects.length === 0 ? (
+            <EmptyState title="No subjects configured for this school" />
           ) : (
             <DataTable
-              rows={sectionStudents}
-              rowKey={(s) => s.id}
+              rows={activeSubjects}
+              rowKey={(subj) => subj.id}
               columns={[
-                { key: 'roll', header: 'Roll #', render: (s) => s.rollNo ?? '—' },
-                { key: 'name', header: 'Student', render: (s) => <strong>{s.fullName}</strong> },
+                {
+                  key: 'subject',
+                  header: 'Subject',
+                  render: (subj) => (
+                    <div>
+                      <strong>{subj.name}</strong>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{subj.code}</div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'bounds',
+                  header: 'Max / Pass',
+                  render: (subj) => {
+                    const { maxMarks, passMarks } = getSubjectBounds(subj.id);
+                    return `${maxMarks} / ${passMarks}`;
+                  },
+                },
                 {
                   key: 'marks',
                   header: 'Marks Obtained',
-                  render: (s) => (
-                    <input
-                      type="number"
-                      min={0}
-                      max={assessments.find((a) => a.id === selectedAssessmentId)?.maxMarks ?? 100}
-                      className="input"
-                      style={{ width: 110 }}
-                      value={draftScores[s.id]?.marks ?? ''}
-                      onChange={(e) =>
-                        setDraftScores((prev) => ({
-                          ...prev,
-                          [s.id]: { marks: e.target.value, remarks: prev[s.id]?.remarks ?? '' },
-                        }))
-                      }
-                    />
-                  ),
+                  render: (subj) => {
+                    const { maxMarks } = getSubjectBounds(subj.id);
+                    return (
+                      <input
+                        type="number"
+                        min={0}
+                        max={maxMarks}
+                        step="any"
+                        className="input"
+                        style={{ width: 120 }}
+                        placeholder={`0 - ${maxMarks}`}
+                        value={draftScores[subj.id]?.marks ?? ''}
+                        onChange={(e) =>
+                          setDraftScores((prev) => ({
+                            ...prev,
+                            [subj.id]: { marks: e.target.value, remarks: prev[subj.id]?.remarks ?? '' },
+                          }))
+                        }
+                      />
+                    );
+                  },
+                },
+                {
+                  key: 'result',
+                  header: 'Grade / Result',
+                  render: (subj) => {
+                    const { savedMark } = getSubjectBounds(subj.id);
+                    if (!savedMark) return <span style={{ color: 'var(--text-muted)' }}>—</span>;
+                    return (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <strong>{savedMark.grade}</strong>
+                        <StatusPill status={savedMark.isPassed ? 'PASS' : 'FAIL'} />
+                      </div>
+                    );
+                  },
                 },
                 {
                   key: 'remarks',
                   header: 'Teacher Remarks',
-                  render: (s) => (
+                  render: (subj) => (
                     <input
                       className="input"
                       placeholder="Optional remark..."
-                      value={draftScores[s.id]?.remarks ?? ''}
+                      value={draftScores[subj.id]?.remarks ?? ''}
                       onChange={(e) =>
                         setDraftScores((prev) => ({
                           ...prev,
-                          [s.id]: { marks: prev[s.id]?.marks ?? '', remarks: e.target.value },
+                          [subj.id]: { marks: prev[subj.id]?.marks ?? '', remarks: e.target.value },
                         }))
                       }
                     />
@@ -583,8 +727,26 @@ export const MarksPage: React.FC = () => {
         </>
       ) : (
         <>
-          <div className="card" style={{ marginBottom: 16 }}>
+          <div className="card" style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            {canEnter && (
+              <select
+                aria-label="Student Name"
+                className="select"
+                style={{ width: 'auto', minWidth: 240 }}
+                value={selectedViewStudentId}
+                onChange={(e) => setSelectedViewStudentId(e.target.value)}
+                disabled={teacherStudents.length === 0}
+              >
+                <option value="">All My Section Students</option>
+                {teacherStudents.map((stu) => (
+                  <option key={stu.id} value={stu.id}>
+                    {stu.fullName} ({stu.rollNo ? `Roll #${stu.rollNo}` : stu.admissionNo})
+                  </option>
+                ))}
+              </select>
+            )}
             <select
+              aria-label="Exam Term"
               className="select"
               style={{ width: 'auto', minWidth: 220 }}
               value={selectedTermId}
@@ -593,7 +755,7 @@ export const MarksPage: React.FC = () => {
               <option value="">All Exam Terms</option>
               {terms.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name} ({t.termType})
+                  {t.name}
                 </option>
               ))}
             </select>
@@ -609,6 +771,9 @@ export const MarksPage: React.FC = () => {
               rowKey={(m) => m.id}
               emptyTitle="No marks published yet"
               columns={[
+                ...(canEnter
+                  ? [{ key: 'student', header: 'Student', render: (m: ExamMarkItem) => m.student?.fullName ?? '—' }]
+                  : []),
                 { key: 'term', header: 'Term', render: (m) => m.assessment?.examTerm?.name ?? '—' },
                 { key: 'subject', header: 'Subject', render: (m) => <strong>{m.assessment?.subject?.name}</strong> },
                 {

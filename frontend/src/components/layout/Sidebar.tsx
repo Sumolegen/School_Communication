@@ -71,7 +71,6 @@ const NAV_GROUPS: NavGroup[] = [
     heading: 'Analytics & Directories',
     items: [
       { label: 'Student Analytics', to: ROUTES.ANALYTICS_STUDENT, icon: <BarChart3 size={18} /> },
-      { label: 'Subject Analytics', to: ROUTES.ANALYTICS_SUBJECT, icon: <BarChart3 size={18} /> },
       { label: 'Class Analytics', to: ROUTES.ANALYTICS_CLASS, icon: <BarChart3 size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER'] },
       { label: 'Attendance Analytics', to: ROUTES.ANALYTICS_ATTENDANCE, icon: <BarChart3 size={18} /> },
       { label: 'Students', to: ROUTES.STUDENTS, icon: <Users size={18} /> },

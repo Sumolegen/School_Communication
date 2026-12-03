@@ -21,7 +21,6 @@ import { SubjectsPage } from './app/academics/subjects/SubjectsPage';
 import { AttendancePerformancePage } from './app/analytics/attendance-performance/AttendancePerformancePage';
 import { ClassPerformancePage } from './app/analytics/class-performance/ClassPerformancePage';
 import { StudentPerformancePage } from './app/analytics/student-performance/StudentPerformancePage';
-import { SubjectPerformancePage } from './app/analytics/subject-performance/SubjectPerformancePage';
 import { AttendancePage } from './app/attendance/AttendancePage';
 import { AlertsPage } from './app/communication/alerts/AlertsPage';
 import { AnnouncementsPage } from './app/communication/announcements/AnnouncementsPage';
@@ -78,7 +77,6 @@ export const App: React.FC = () => (
                   <Route path={ROUTES.REPORT_CARDS} element={<ReportCardsPage />} />
                   <Route path={ROUTES.PERFORMANCE} element={<PerformancePage />} />
                   <Route path={ROUTES.ANALYTICS_STUDENT} element={<StudentPerformancePage />} />
-                  <Route path={ROUTES.ANALYTICS_SUBJECT} element={<SubjectPerformancePage />} />
                   <Route path={ROUTES.ANALYTICS_CLASS} element={<ClassPerformancePage />} />
                   <Route path={ROUTES.ANALYTICS_ATTENDANCE} element={<AttendancePerformancePage />} />
                   <Route path={ROUTES.STUDENTS} element={<StudentsPage />} />

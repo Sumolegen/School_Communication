@@ -24,7 +24,16 @@ export class MarksService {
     params: { studentId?: string; termId?: string; assessmentId?: string; sectionId?: string },
   ) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const where: Record<string, unknown> = { schoolId, student: { isActive: true } };
+    const teacherSections = user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'];
+    const where: Record<string, unknown> = {
+      schoolId,
+      student: {
+        isActive: true,
+        ...(user.role === RoleCode.TEACHER && !params.studentId
+          ? { sectionId: { in: teacherSections } }
+          : {}),
+      },
+    };
 
     if (params.studentId) {
       await assertStudentAccess(this.prisma, user, params.studentId);
@@ -35,20 +44,24 @@ export class MarksService {
       where.studentId = defaultStu;
     }
 
+    if (params.sectionId) {
+      await assertSectionAccess(this.prisma, user, params.sectionId);
+    }
+
+    const assessmentFilter: Record<string, unknown> = {};
     if (params.assessmentId) {
-      where.assessmentId = params.assessmentId;
-    } else if (params.termId || params.sectionId) {
-      if (params.sectionId) {
-        await assertSectionAccess(this.prisma, user, params.sectionId);
-      }
-      where.assessment = {
-        ...(params.termId ? { examTermId: params.termId } : {}),
-        ...(params.sectionId ? { sectionId: params.sectionId } : {}),
-      };
-    } else if (user.role === RoleCode.TEACHER && !params.studentId) {
-      where.assessment = {
-        sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] },
-      };
+      assessmentFilter.id = params.assessmentId;
+    } else {
+      if (params.termId) assessmentFilter.examTermId = params.termId;
+      if (params.sectionId) assessmentFilter.sectionId = params.sectionId;
+    }
+
+    if (user.role === RoleCode.TEACHER && !params.studentId && !params.sectionId) {
+      assessmentFilter.sectionId = { in: teacherSections };
+    }
+
+    if (Object.keys(assessmentFilter).length > 0) {
+      where.assessment = assessmentFilter;
     }
 
     return this.prisma.examMark.findMany({

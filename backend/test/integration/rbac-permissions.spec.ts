@@ -135,4 +135,37 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
       ),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('MarksService.listMarks restricts TEACHER results to assignedSectionIds even when termId is passed', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const prismaMock = {
+      examMark: { findMany },
+    } as unknown as PrismaService;
+    const notificationsMock = { dispatchToUsers: jest.fn() } as unknown as CoreNotificationsService;
+    const service = new MarksService(prismaMock, notificationsMock);
+
+    const teacherUser: AuthUser = {
+      userId: 'teacher-1',
+      schoolId: 'school-a',
+      role: RoleCode.TEACHER,
+      permissions: ['MARKS_VIEW'],
+      phone: '9876543211',
+      fullName: 'Anu',
+      staffId: 'staff-1',
+      linkedStudentIds: [],
+      assignedSectionIds: ['sec-3b'],
+    };
+
+    await service.listMarks(teacherUser, { termId: 'term-1' });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          schoolId: 'school-a',
+          student: { isActive: true, sectionId: { in: ['sec-3b'] } },
+          assessment: { examTermId: 'term-1', sectionId: { in: ['sec-3b'] } },
+        }),
+      }),
+    );
+  });
 });
