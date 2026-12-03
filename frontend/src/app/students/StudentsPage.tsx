@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -10,7 +10,7 @@ import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
 import { useAuth, useDebounce, useNotifications } from '@/hooks';
-import { apiClient, getApiErrorMessage } from '@/services/api';
+import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ClassSection, SchoolClass, StudentRecord } from '@/types';
 
@@ -86,34 +86,61 @@ export const StudentsPage: React.FC = () => {
   const [editParentName, setEditParentName] = useState('');
   const [editParentPhone, setEditParentPhone] = useState('');
   const [editRelationship, setEditRelationship] = useState<'FATHER' | 'MOTHER' | 'GUARDIAN'>('GUARDIAN');
+  const classesLoadedRef = useRef(false);
+  const parentsLoadedRef = useRef(false);
 
-  const loadData = useCallback(async () => {
+  const loadParentsLazy = useCallback(async () => {
+    if (!isAdmin || parentsLoadedRef.current) return;
+    try {
+      const parentList = await studentsService.listParents();
+      parentsLoadedRef.current = true;
+      setRegisteredParents(parentList);
+    } catch {
+      // Optional quick-pick parent list; ignore transient background errors
+    }
+  }, [isAdmin]);
+
+  const loadClassesMetadata = useCallback(async (force = false) => {
+    if (classesLoadedRef.current && !force) return;
+    const clsRes = await studentsService.listClasses();
+    const derivedSections: ClassSection[] = clsRes.flatMap((cls) =>
+      (cls.sections ?? []).map((sec) => ({
+        ...sec,
+        schoolClass: sec.schoolClass ?? { id: cls.id, name: cls.name, displayOrder: cls.displayOrder },
+      })),
+    );
+    classesLoadedRef.current = true;
+    setClasses(clsRes);
+    setSections(derivedSections);
+    if (derivedSections[0]) {
+      setSectionId((prev) => prev || derivedSections[0].id);
+    }
+    if (clsRes[0]) {
+      setSelectedClassId((prev) => prev || clsRes[0].id);
+    }
+  }, []);
+
+  const loadData = useCallback(async (forceClasses = false) => {
     setLoading(true);
     setError(null);
     try {
-      const [stuRes, secRes, clsRes, parentList] = await Promise.all([
+      const [stuRes] = await Promise.all([
         studentsService.listStudents({
           page,
           search: debouncedSearch || undefined,
           sectionId: sectionFilter || undefined,
         }),
-        studentsService.listSections(),
-        studentsService.listClasses(),
-        isAdmin ? studentsService.listParents().catch(() => []) : Promise.resolve([]),
+        loadClassesMetadata(forceClasses),
       ]);
       setStudents(stuRes.items.filter((s) => s.isActive !== false));
       setTotalPages(stuRes.meta.totalPages);
-      setSections(secRes);
-      setClasses(clsRes);
-      setRegisteredParents(parentList);
-      if (!sectionId && secRes[0]) setSectionId(secRes[0].id);
-      if (!selectedClassId && clsRes[0]) setSelectedClassId(clsRes[0].id);
+      void loadParentsLazy();
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [page, debouncedSearch, sectionFilter, isAdmin]);
+  }, [page, debouncedSearch, sectionFilter, loadClassesMetadata, loadParentsLazy]);
 
   useEffect(() => {
     void loadData();
@@ -145,6 +172,7 @@ export const StudentsPage: React.FC = () => {
       setRollNo('');
       setGuardianPhone('');
       setParentFullName('');
+      parentsLoadedRef.current = false;
       await loadData();
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
@@ -164,7 +192,7 @@ export const StudentsPage: React.FC = () => {
     }
 
     try {
-      await apiClient.patch(`/students/profiles/${editingStudent.id}`, {
+      await studentsService.updateStudent(editingStudent.id, {
         fullName: editFullName.trim(),
         sectionId: editSectionId,
         rollNo: editRollNo.trim() || undefined,
@@ -177,6 +205,7 @@ export const StudentsPage: React.FC = () => {
           parentPhone: trimmedParentPhone,
           relationship: editRelationship,
         });
+        parentsLoadedRef.current = false;
       }
 
       showToast('success', `Updated ${editFullName.trim()} successfully.`);
@@ -191,7 +220,7 @@ export const StudentsPage: React.FC = () => {
     if (!deletingStudent) return;
     setDeletingBusy(true);
     try {
-      await apiClient.patch(`/students/profiles/${deletingStudent.id}`, { isActive: false });
+      await studentsService.updateStudent(deletingStudent.id, { isActive: false });
       showToast('success', `Removed ${deletingStudent.fullName} from active students.`);
       setDeletingStudent(null);
       await loadData();
@@ -216,7 +245,7 @@ export const StudentsPage: React.FC = () => {
       showToast('success', 'Class & section saved.');
       setClassModal(false);
       setClassName('');
-      await loadData();
+      await loadData(true);
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     }
@@ -255,7 +284,7 @@ export const StudentsPage: React.FC = () => {
       });
       showToast('success', 'Class & section updated.');
       setEditSectionModal(false);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       const msg = getApiErrorMessage(err);
       if (msg.includes('className should not exist')) {
@@ -284,7 +313,13 @@ export const StudentsPage: React.FC = () => {
               <Button variant="outline" onClick={() => setClassModal(true)}>
                 <Plus size={16} /> Add Class / Section
               </Button>
-              <Button variant="accent" onClick={() => setStudentModal(true)}>
+              <Button
+                variant="accent"
+                onClick={() => {
+                  setStudentModal(true);
+                  void loadParentsLazy();
+                }}
+              >
                 <Plus size={16} /> Add Student
               </Button>
             </>
@@ -342,7 +377,7 @@ export const StudentsPage: React.FC = () => {
       {loading ? (
         <LoadingState />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadData} />
+        <ErrorState message={error} onRetry={() => loadData(true)} />
       ) : (
         <>
           <DataTable
@@ -394,6 +429,7 @@ export const StudentsPage: React.FC = () => {
                               setEditRelationship(
                                 rel === 'FATHER' || rel === 'MOTHER' || rel === 'GUARDIAN' ? rel : 'GUARDIAN',
                               );
+                              void loadParentsLazy();
                             }}
                           >
                             <Pencil size={15} />

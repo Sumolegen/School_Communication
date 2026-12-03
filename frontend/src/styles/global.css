@@ -82,6 +82,48 @@ textarea {
   margin: 0 auto;
 }
 
+/* Auto-hide scrollbars after scrolling completes */
+.auto-hide-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.auto-hide-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.auto-hide-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.auto-hide-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.sidebar .auto-hide-scroll.is-scrolling::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.main-area.auto-hide-scroll.is-scrolling::-webkit-scrollbar-thumb {
+  background: rgba(15, 41, 74, 0.28);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .auto-hide-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .sidebar .auto-hide-scroll.is-scrolling {
+    scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+  }
+  .main-area.auto-hide-scroll.is-scrolling {
+    scrollbar-color: rgba(15, 41, 74, 0.28) transparent;
+  }
+}
+
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border-color);

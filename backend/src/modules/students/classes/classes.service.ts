@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { getStudentOrParentSectionIds, resolveEffectiveSchoolId } from '@shared/utils';
@@ -23,23 +23,25 @@ export class ClassesService {
       sectionFilter = { schoolId, id: { in: ids.length ? ids : ['__none__'] } };
     }
 
-    return this.prisma.schoolClass.findMany({
-      where: { schoolId },
-      orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
-      include: {
-        sections: {
-          where: sectionFilter,
-          include: {
-            academicYear: { select: { id: true, name: true, isCurrent: true } },
-            classTeacher: {
-              include: { user: { select: { id: true, fullName: true } } },
+    return withDbConnectionRetry(() =>
+      this.prisma.schoolClass.findMany({
+        where: { schoolId },
+        orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
+        include: {
+          sections: {
+            where: sectionFilter,
+            include: {
+              academicYear: { select: { id: true, name: true, isCurrent: true } },
+              classTeacher: {
+                include: { user: { select: { id: true, fullName: true } } },
+              },
+              _count: { select: { students: { where: { isActive: true } } } },
             },
-            _count: { select: { students: { where: { isActive: true } } } },
+            orderBy: { name: 'asc' },
           },
-          orderBy: { name: 'asc' },
         },
-      },
-    });
+      }),
+    );
   }
 
   async listSections(user: AuthUser, academicYearId?: string, schoolIdParam?: string) {
@@ -57,18 +59,20 @@ export class ClassesService {
       where.id = { in: ids.length ? ids : ['__none__'] };
     }
 
-    return this.prisma.section.findMany({
-      where,
-      include: {
-        schoolClass: true,
-        academicYear: { select: { id: true, name: true, isCurrent: true } },
-        classTeacher: {
-          include: { user: { select: { id: true, fullName: true } } },
+    return withDbConnectionRetry(() =>
+      this.prisma.section.findMany({
+        where,
+        include: {
+          schoolClass: true,
+          academicYear: { select: { id: true, name: true, isCurrent: true } },
+          classTeacher: {
+            include: { user: { select: { id: true, fullName: true } } },
+          },
+          _count: { select: { students: { where: { isActive: true } } } },
         },
-        _count: { select: { students: { where: { isActive: true } } } },
-      },
-      orderBy: [{ schoolClass: { displayOrder: 'asc' } }, { name: 'asc' }],
-    });
+        orderBy: [{ schoolClass: { displayOrder: 'asc' } }, { name: 'asc' }],
+      }),
+    );
   }
 
   async createClass(dto: CreateClassDto, user: AuthUser, schoolIdParam?: string) {
