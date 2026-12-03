@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -15,64 +16,108 @@ export class StaffService {
 
     // Parents/students only see public teacher directory fields (phone hidden for teacher privacy!)
     const isParentOrStudent = user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT;
+    const trimmedSearch = query.search?.trim();
+    const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
 
-    const where: Record<string, unknown> = {
+    const teachersClause = query.teachersOnly ? Prisma.sql`AND sp.is_teacher = true` : Prisma.empty;
+    const searchClause = searchPattern
+      ? Prisma.sql`AND (
+          sp.employee_code ILIKE ${searchPattern}
+          OR sp.designation ILIKE ${searchPattern}
+          OR u.full_name ILIKE ${searchPattern}
+        )`
+      : Prisma.empty;
+
+    const userJsonExpr = isParentOrStudent
+      ? Prisma.sql`json_build_object(
+          'id', u.id,
+          'fullName', u.full_name,
+          'avatarUrl', u.avatar_url,
+          'isActive', u.is_active
+        )`
+      : Prisma.sql`json_build_object(
+          'id', u.id,
+          'fullName', u.full_name,
+          'avatarUrl', u.avatar_url,
+          'isActive', u.is_active,
+          'phone', u.phone,
+          'email', u.email
+        )`;
+
+    const items = await withDbConnectionRetry(() =>
+      this.prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+        SELECT
+          sp.id,
+          sp.school_id AS "schoolId",
+          sp.user_id AS "userId",
+          sp.employee_code AS "employeeCode",
+          sp.designation,
+          sp.qualification,
+          sp.is_teacher AS "isTeacher",
+          sp.is_active AS "isActive",
+          sp.created_at AS "createdAt",
+          sp.updated_at AS "updatedAt",
+          ${userJsonExpr} AS "user",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', sa.id,
+                  'staffId', sa.staff_id,
+                  'sectionId', sa.section_id,
+                  'subjectId', sa.subject_id,
+                  'isClassTeacher', sa.is_class_teacher,
+                  'createdAt', sa.created_at,
+                  'updatedAt', sa.updated_at,
+                  'section', json_build_object(
+                    'id', sec.id,
+                    'name', sec.name,
+                    'schoolClass', json_build_object('id', sc.id, 'name', sc.name)
+                  ),
+                  'subject', CASE
+                    WHEN sub.id IS NOT NULL THEN json_build_object('id', sub.id, 'name', sub.name, 'code', sub.code)
+                    ELSE NULL
+                  END
+                )
+                ORDER BY sa.created_at DESC
+              )
+              FROM staff_assignments sa
+              INNER JOIN sections sec ON sec.id = sa.section_id
+              INNER JOIN school_classes sc ON sc.id = sec.class_id
+              LEFT JOIN subjects sub ON sub.id = sa.subject_id
+              WHERE sa.staff_id = sp.id
+            ),
+            '[]'::json
+          ) AS "staffAssignments"
+        FROM staff_profiles sp
+        INNER JOIN users u ON u.id = sp.user_id
+        WHERE sp.school_id = ${schoolId}
+          ${teachersClause}
+          ${searchClause}
+        ORDER BY sp.created_at DESC
+        LIMIT ${limit}
+        OFFSET ${skip}
+      `),
+    );
+
+    const whereCount: Record<string, unknown> = {
       schoolId,
       ...(query.teachersOnly ? { isTeacher: true } : {}),
-      ...(query.search
+      ...(trimmedSearch
         ? {
             OR: [
-              { employeeCode: { contains: query.search, mode: 'insensitive' } },
-              { designation: { contains: query.search, mode: 'insensitive' } },
-              { user: { fullName: { contains: query.search, mode: 'insensitive' } } },
+              { employeeCode: { contains: trimmedSearch, mode: 'insensitive' } },
+              { designation: { contains: trimmedSearch, mode: 'insensitive' } },
+              { user: { fullName: { contains: trimmedSearch, mode: 'insensitive' } } },
             ],
           }
         : {}),
     };
 
-    const items = await withDbConnectionRetry(() =>
-      this.prisma.staffProfile.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          user: {
-            select: {
-              id: true,
-              fullName: true,
-              avatarUrl: true,
-              isActive: true,
-              ...(isParentOrStudent ? {} : { phone: true, email: true }),
-            },
-          },
-          staffAssignments: {
-            select: {
-              id: true,
-              staffId: true,
-              sectionId: true,
-              subjectId: true,
-              isClassTeacher: true,
-              createdAt: true,
-              updatedAt: true,
-              section: {
-                select: {
-                  id: true,
-                  name: true,
-                  schoolClass: { select: { id: true, name: true } },
-                },
-              },
-              subject: { select: { id: true, name: true, code: true } },
-            },
-          },
-        },
-      }),
-    );
-
     const total =
       skip === 0 && items.length < limit
         ? items.length
-        : await withDbConnectionRetry(() => this.prisma.staffProfile.count({ where }));
+        : await withDbConnectionRetry(() => this.prisma.staffProfile.count({ where: whereCount }));
 
     return buildPaginatedResult(items, total, page, limit);
   }

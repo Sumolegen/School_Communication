@@ -14,11 +14,16 @@ export const StudentPerformancePage: React.FC = () => {
   const { user, activeStudent } = useAuth();
   const isStaffOrAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'TEACHER' || user?.role === 'SUPER_ADMIN';
 
-  const [students, setStudents] = useState<StudentRecord[]>([]);
-  const [selectedStudentId, setSelectedStudentId] = useState(activeStudent?.id ?? '');
-  const [data, setData] = useState<StudentAnalyticsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingStudents, setLoadingStudents] = useState(isStaffOrAdmin);
+  const initialStudentsCache = isStaffOrAdmin ? studentsService.getCachedStudents({ limit: 100 }) : null;
+  const initialStudentList = (initialStudentsCache?.items ?? []).filter((s) => s.isActive !== false);
+  const initialStudentId = activeStudent?.id ?? initialStudentList[0]?.id ?? '';
+  const initialAnalytics = initialStudentId ? analyticsService.getCachedStudentPerformance(initialStudentId) : null;
+
+  const [students, setStudents] = useState<StudentRecord[]>(initialStudentList);
+  const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId);
+  const [data, setData] = useState<StudentAnalyticsResponse | null>(initialAnalytics);
+  const [loading, setLoading] = useState(!initialAnalytics);
+  const [loadingStudents, setLoadingStudents] = useState(isStaffOrAdmin && initialStudentList.length === 0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,7 +32,15 @@ export const StudentPerformancePage: React.FC = () => {
 
   const loadStudentsList = useCallback(async () => {
     if (!isStaffOrAdmin) return;
-    setLoadingStudents(true);
+    const cached = studentsService.getCachedStudents({ limit: 100 });
+    const cachedActive = (cached?.items ?? []).filter((s) => s.isActive !== false);
+    if (cachedActive.length > 0) {
+      setStudents(cachedActive);
+      setSelectedStudentId((prev) => prev || cachedActive[0].id);
+      setLoadingStudents(false);
+    } else {
+      setLoadingStudents(true);
+    }
     setError(null);
     try {
       const res = await studentsService.listStudents({ limit: 100 });
@@ -37,7 +50,9 @@ export const StudentPerformancePage: React.FC = () => {
         setSelectedStudentId((prev) => prev || activeItems[0].id);
       }
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (cachedActive.length === 0) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
       setLoadingStudents(false);
     }
@@ -54,12 +69,20 @@ export const StudentPerformancePage: React.FC = () => {
       }
       return;
     }
-    setLoading(true);
+    const cached = analyticsService.getCachedStudentPerformance(selectedStudentId);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       setData(await analyticsService.getStudentPerformance(selectedStudentId));
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (!cached) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }

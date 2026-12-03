@@ -33,10 +33,13 @@ export const StaffPage: React.FC = () => {
   const { showToast } = useNotifications();
   const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
 
-  const [staffList, setStaffList] = useState<StaffMember[]>([]);
-  const [sections, setSections] = useState<ClassSection[]>([]);
+  const initialStaffCache = staffService.getCachedStaff();
+  const initialSectionsCache = studentsService.getCachedSections() ?? [];
+
+  const [staffList, setStaffList] = useState<StaffMember[]>(initialStaffCache?.items ?? []);
+  const [sections, setSections] = useState<ClassSection[]>(initialSectionsCache);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialStaffCache);
   const [error, setError] = useState<string | null>(null);
 
   const [staffModal, setStaffModal] = useState(false);
@@ -48,8 +51,8 @@ export const StaffPage: React.FC = () => {
   const [designation, setDesignation] = useState('Subject Teacher');
   const [qualification, setQualification] = useState('');
 
-  const [assignStaffId, setAssignStaffId] = useState('');
-  const [assignSectionId, setAssignSectionId] = useState('');
+  const [assignStaffId, setAssignStaffId] = useState(initialStaffCache?.items[0]?.id ?? '');
+  const [assignSectionId, setAssignSectionId] = useState(initialSectionsCache[0]?.id ?? '');
   const [assignSubjectId, setAssignSubjectId] = useState('');
   const [isClassTeacher, setIsClassTeacher] = useState(false);
   const [submittingAssign, setSubmittingAssign] = useState(false);
@@ -71,8 +74,17 @@ export const StaffPage: React.FC = () => {
     }
   }, [isAdmin]);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (forceRefresh = false) => {
+    const cached = forceRefresh ? null : staffService.getCachedStaff();
+    if (cached) {
+      setStaffList(cached.items);
+      if (cached.items[0]) {
+        setAssignStaffId((prev) => prev || cached.items[0].id);
+      }
+      setLoading(false);
+    } else if (staffList.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const staffRes = await staffService.listStaff();
@@ -82,7 +94,9 @@ export const StaffPage: React.FC = () => {
       }
       void loadAssignMetadataLazy();
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (!cached && staffList.length === 0) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -108,7 +122,7 @@ export const StaffPage: React.FC = () => {
       setFullName('');
       setPhone('');
       setEmployeeCode('');
-      await loadData();
+      await loadData(true);
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     }
@@ -128,7 +142,7 @@ export const StaffPage: React.FC = () => {
 
       showToast('success', 'Class/subject assigned to teacher.');
       setAssignModal(false);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     } finally {
@@ -174,7 +188,7 @@ export const StaffPage: React.FC = () => {
       {loading ? (
         <LoadingState />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadData} />
+        <ErrorState message={error} onRetry={() => loadData(true)} />
       ) : (
         <DataTable
           rows={staffList}

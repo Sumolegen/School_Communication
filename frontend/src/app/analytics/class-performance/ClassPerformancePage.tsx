@@ -10,10 +10,12 @@ import { getApiErrorMessage } from '@/services/api';
 import { ClassPerformanceItem, ExamTermItem } from '@/types';
 
 export const ClassPerformancePage: React.FC = () => {
+  const initialItems = analyticsService.getCachedClassPerformance(undefined);
+
   const [terms, setTerms] = useState<ExamTermItem[]>([]);
   const [termId, setTermId] = useState('');
-  const [items, setItems] = useState<ClassPerformanceItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<ClassPerformanceItem[]>(initialItems ?? []);
+  const [loading, setLoading] = useState(!initialItems);
   const [error, setError] = useState<string | null>(null);
   const termsLoadedRef = useRef(false);
 
@@ -29,14 +31,22 @@ export const ClassPerformancePage: React.FC = () => {
   }, []);
 
   const loadAnalytics = useCallback(async () => {
-    setLoading(true);
+    const cached = analyticsService.getCachedClassPerformance(termId || undefined);
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await analyticsService.getClassPerformance(termId || undefined);
       setItems(res);
       void loadTermsLazy();
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (!cached) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }

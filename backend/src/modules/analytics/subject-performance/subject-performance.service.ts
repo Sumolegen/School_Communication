@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -14,67 +15,63 @@ export class SubjectPerformanceService {
       await withDbConnectionRetry(() => assertSectionAccess(this.prisma, user, sectionId));
     }
 
-    const assessmentFilter: Record<string, unknown> = { schoolId };
+    let sectionIdsFilter: string[] | null = null;
+    let studentIdsFilter: string[] | null = null;
+
     if (sectionId) {
-      assessmentFilter.sectionId = sectionId;
+      sectionIdsFilter = [sectionId];
     } else if (user.role === RoleCode.TEACHER) {
-      assessmentFilter.sectionId = { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
+      if (user.assignedSectionIds.length === 0) return [];
+      sectionIdsFilter = user.assignedSectionIds;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
       const allowed = await withDbConnectionRetry(() => getStudentOrParentSectionIds(this.prisma, user));
-      assessmentFilter.sectionId = { in: allowed.length ? allowed : ['__none__'] };
+      if (allowed.length === 0 || user.linkedStudentIds.length === 0) return [];
+      sectionIdsFilter = allowed;
+      studentIdsFilter = user.linkedStudentIds;
     }
 
-    const marks = await withDbConnectionRetry(() =>
-      this.prisma.examMark.findMany({
-        where: {
-          schoolId,
-          student: { isActive: true },
-          assessment: assessmentFilter,
-          ...(user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT
-            ? { studentId: { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] } }
-            : {}),
-        },
-        select: {
-          percentage: true,
-          isPassed: true,
-          assessment: {
-            select: {
-              subject: { select: { id: true, name: true } },
-            },
-          },
-        },
-      }),
+    if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
+      if (user.linkedStudentIds.length === 0) return [];
+      studentIdsFilter = user.linkedStudentIds;
+    }
+
+    const sectionClause = sectionIdsFilter
+      ? Prisma.sql`AND a.section_id IN (${Prisma.join(sectionIdsFilter)})`
+      : Prisma.empty;
+    const studentClause = studentIdsFilter
+      ? Prisma.sql`AND em.student_id IN (${Prisma.join(studentIdsFilter)})`
+      : Prisma.empty;
+
+    return withDbConnectionRetry(() =>
+      this.prisma.$queryRaw<
+        Array<{
+          subjectId: string;
+          subjectName: string;
+          entriesCount: number;
+          averagePercentage: number;
+          passRate: number;
+          highestPercentage: number;
+        }>
+      >(Prisma.sql`
+        SELECT
+          sub.id AS "subjectId",
+          sub.name AS "subjectName",
+          COUNT(*)::int AS "entriesCount",
+          ROUND(AVG(em.percentage)::numeric, 1)::float AS "averagePercentage",
+          ROUND((SUM(CASE WHEN em.is_passed THEN 1 ELSE 0 END)::numeric / NULLIF(COUNT(*), 0)) * 100, 1)::float AS "passRate",
+          MAX(em.percentage)::float AS "highestPercentage"
+        FROM exam_marks em
+        INNER JOIN assessments a ON a.id = em.assessment_id
+        INNER JOIN subjects sub ON sub.id = a.subject_id
+        INNER JOIN student_profiles stu ON stu.id = em.student_id
+        WHERE em.school_id = ${schoolId}
+          AND a.school_id = ${schoolId}
+          AND stu.is_active = true
+          ${sectionClause}
+          ${studentClause}
+        GROUP BY sub.id, sub.name
+        ORDER BY sub.name ASC
+      `),
     );
-
-    const subjectMap = new Map<
-      string,
-      { subjectId: string; subjectName: string; totalPct: number; count: number; passed: number; highest: number }
-    >();
-
-    for (const m of marks) {
-      const s = m.assessment.subject;
-      const bucket = subjectMap.get(s.id) ?? {
-        subjectId: s.id,
-        subjectName: s.name,
-        totalPct: 0,
-        count: 0,
-        passed: 0,
-        highest: 0,
-      };
-      bucket.totalPct += m.percentage;
-      bucket.count += 1;
-      if (m.isPassed) bucket.passed += 1;
-      if (m.percentage > bucket.highest) bucket.highest = m.percentage;
-      subjectMap.set(s.id, bucket);
-    }
-
-    return Array.from(subjectMap.values()).map((b) => ({
-      subjectId: b.subjectId,
-      subjectName: b.subjectName,
-      entriesCount: b.count,
-      averagePercentage: b.count > 0 ? Number((b.totalPct / b.count).toFixed(1)) : 0,
-      passRate: b.count > 0 ? Number(((b.passed / b.count) * 100).toFixed(1)) : 0,
-      highestPercentage: b.highest,
-    }));
   }
 }

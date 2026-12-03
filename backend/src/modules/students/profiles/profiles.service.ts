@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RelationshipType, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -20,57 +21,143 @@ export class ProfilesService {
     const schoolId = resolveEffectiveSchoolId(user, query.schoolId);
     const { page, limit, skip } = normalizePagination(query.page, query.limit);
 
+    let sectionIdsClause = Prisma.empty;
+    let studentIdsClause = Prisma.empty;
+
+    if (user.role === RoleCode.TEACHER) {
+      if (query.sectionId) {
+        if (!user.assignedSectionIds.includes(query.sectionId)) {
+          return buildPaginatedResult([], 0, page, limit);
+        }
+        sectionIdsClause = Prisma.sql`AND sp.section_id = ${query.sectionId}`;
+      } else {
+        if (user.assignedSectionIds.length === 0) {
+          return buildPaginatedResult([], 0, page, limit);
+        }
+        sectionIdsClause = Prisma.sql`AND sp.section_id IN (${Prisma.join(user.assignedSectionIds)})`;
+      }
+    } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
+      if (user.linkedStudentIds.length === 0) {
+        return buildPaginatedResult([], 0, page, limit);
+      }
+      studentIdsClause = Prisma.sql`AND sp.id IN (${Prisma.join(user.linkedStudentIds)})`;
+      if (query.sectionId) {
+        sectionIdsClause = Prisma.sql`AND sp.section_id = ${query.sectionId}`;
+      }
+    } else if (query.sectionId) {
+      sectionIdsClause = Prisma.sql`AND sp.section_id = ${query.sectionId}`;
+    }
+
+    const academicYearClause = query.academicYearId
+      ? Prisma.sql`AND sp.academic_year_id = ${query.academicYearId}`
+      : Prisma.empty;
+
+    const trimmedSearch = query.search?.trim();
+    const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
+    const searchClause = searchPattern
+      ? Prisma.sql`AND (
+          sp.full_name ILIKE ${searchPattern}
+          OR sp.admission_no ILIKE ${searchPattern}
+          OR sp.roll_no ILIKE ${searchPattern}
+        )`
+      : Prisma.empty;
+
+    const items = await withDbConnectionRetry(() =>
+      this.prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+        SELECT
+          sp.id,
+          sp.school_id AS "schoolId",
+          sp.user_id AS "userId",
+          sp.admission_no AS "admissionNo",
+          sp.full_name AS "fullName",
+          sp.date_of_birth AS "dateOfBirth",
+          sp.gender,
+          sp.blood_group AS "bloodGroup",
+          sp.roll_no AS "rollNo",
+          sp.section_id AS "sectionId",
+          sp.academic_year_id AS "academicYearId",
+          sp.guardian_phone AS "guardianPhone",
+          sp.address,
+          sp.is_active AS "isActive",
+          sp.created_at AS "createdAt",
+          sp.updated_at AS "updatedAt",
+          json_build_object(
+            'id', sec.id,
+            'name', sec.name,
+            'classId', sec.class_id,
+            'academicYearId', sec.academic_year_id,
+            'schoolClass', json_build_object(
+              'id', sc.id,
+              'name', sc.name,
+              'displayOrder', sc.display_order
+            )
+          ) AS "section",
+          json_build_object(
+            'id', ay.id,
+            'name', ay.name
+          ) AS "academicYear",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', psl.id,
+                  'parentUserId', psl.parent_user_id,
+                  'studentId', psl.student_id,
+                  'relationship', psl.relationship,
+                  'isPrimary', psl.is_primary,
+                  'createdAt', psl.created_at,
+                  'updatedAt', psl.updated_at,
+                  'parentUser', json_build_object(
+                    'id', pu.id,
+                    'fullName', pu.full_name,
+                    'phone', pu.phone,
+                    'email', pu.email
+                  )
+                )
+              )
+              FROM parent_student_links psl
+              INNER JOIN users pu ON pu.id = psl.parent_user_id
+              WHERE psl.student_id = sp.id
+            ),
+            '[]'::json
+          ) AS "parentLinks"
+        FROM student_profiles sp
+        INNER JOIN sections sec ON sec.id = sp.section_id
+        INNER JOIN school_classes sc ON sc.id = sec.class_id
+        INNER JOIN academic_years ay ON ay.id = sp.academic_year_id
+        WHERE sp.school_id = ${schoolId}
+          AND sp.is_active = true
+          ${sectionIdsClause}
+          ${studentIdsClause}
+          ${academicYearClause}
+          ${searchClause}
+        ORDER BY sp.roll_no ASC NULLS LAST, sp.full_name ASC
+        LIMIT ${limit}
+        OFFSET ${skip}
+      `),
+    );
+
     const where: Record<string, unknown> = {
       schoolId,
       isActive: true,
       ...(query.sectionId ? { sectionId: query.sectionId } : {}),
       ...(query.academicYearId ? { academicYearId: query.academicYearId } : {}),
-      ...(query.search
+      ...(trimmedSearch
         ? {
             OR: [
-              { fullName: { contains: query.search, mode: 'insensitive' } },
-              { admissionNo: { contains: query.search, mode: 'insensitive' } },
-              { rollNo: { contains: query.search, mode: 'insensitive' } },
+              { fullName: { contains: trimmedSearch, mode: 'insensitive' } },
+              { admissionNo: { contains: trimmedSearch, mode: 'insensitive' } },
+              { rollNo: { contains: trimmedSearch, mode: 'insensitive' } },
             ],
           }
         : {}),
     };
 
     if (user.role === RoleCode.TEACHER) {
-      where.sectionId = query.sectionId
-        ? user.assignedSectionIds.includes(query.sectionId)
-          ? query.sectionId
-          : '__none__'
-        : { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] };
+      where.sectionId = query.sectionId ?? { in: user.assignedSectionIds };
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
-      where.id = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
+      where.id = { in: user.linkedStudentIds };
     }
-
-    const items = await withDbConnectionRetry(() =>
-      this.prisma.studentProfile.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: [{ rollNo: 'asc' }, { fullName: 'asc' }],
-        include: {
-          section: {
-            select: {
-              id: true,
-              name: true,
-              classId: true,
-              academicYearId: true,
-              schoolClass: { select: { id: true, name: true, displayOrder: true } },
-            },
-          },
-          academicYear: { select: { id: true, name: true } },
-          parentLinks: {
-            include: {
-              parentUser: { select: { id: true, fullName: true, phone: true, email: true } },
-            },
-          },
-        },
-      }),
-    );
 
     const total =
       skip === 0 && items.length < limit

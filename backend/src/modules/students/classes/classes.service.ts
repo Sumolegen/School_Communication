@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -12,35 +13,73 @@ export class ClassesService {
   async listClasses(user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
 
-    let sectionFilter: Record<string, unknown> = { schoolId };
+    let sectionIdFilterClause = Prisma.empty;
     if (user.role === RoleCode.TEACHER) {
-      sectionFilter = {
-        schoolId,
-        id: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] },
-      };
+      sectionIdFilterClause = user.assignedSectionIds.length
+        ? Prisma.sql`AND sec.id IN (${Prisma.join(user.assignedSectionIds)})`
+        : Prisma.sql`AND 1 = 0`;
     } else if (user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT) {
-      const ids = await getStudentOrParentSectionIds(this.prisma, user);
-      sectionFilter = { schoolId, id: { in: ids.length ? ids : ['__none__'] } };
+      const ids = await withDbConnectionRetry(() => getStudentOrParentSectionIds(this.prisma, user));
+      sectionIdFilterClause = ids.length
+        ? Prisma.sql`AND sec.id IN (${Prisma.join(ids)})`
+        : Prisma.sql`AND 1 = 0`;
     }
 
     return withDbConnectionRetry(() =>
-      this.prisma.schoolClass.findMany({
-        where: { schoolId },
-        orderBy: [{ displayOrder: 'asc' }, { name: 'asc' }],
-        include: {
-          sections: {
-            where: sectionFilter,
-            include: {
-              academicYear: { select: { id: true, name: true, isCurrent: true } },
-              classTeacher: {
-                include: { user: { select: { id: true, fullName: true } } },
-              },
-              _count: { select: { students: { where: { isActive: true } } } },
-            },
-            orderBy: { name: 'asc' },
-          },
-        },
-      }),
+      this.prisma.$queryRaw<Array<Record<string, unknown>>>(Prisma.sql`
+        SELECT
+          sc.id,
+          sc.school_id AS "schoolId",
+          sc.name,
+          sc.display_order AS "displayOrder",
+          sc.created_at AS "createdAt",
+          sc.updated_at AS "updatedAt",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', sec.id,
+                  'schoolId', sec.school_id,
+                  'classId', sec.class_id,
+                  'academicYearId', sec.academic_year_id,
+                  'name', sec.name,
+                  'classTeacherId', sec.class_teacher_id,
+                  'academicYear', json_build_object(
+                    'id', ay.id,
+                    'name', ay.name,
+                    'isCurrent', ay.is_current
+                  ),
+                  'classTeacher', CASE
+                    WHEN sp.id IS NOT NULL THEN json_build_object(
+                      'id', sp.id,
+                      'user', json_build_object('id', u.id, 'fullName', u.full_name)
+                    )
+                    ELSE NULL
+                  END,
+                  '_count', json_build_object(
+                    'students', (
+                      SELECT COUNT(*)::int
+                      FROM student_profiles stu
+                      WHERE stu.section_id = sec.id AND stu.is_active = true
+                    )
+                  )
+                )
+                ORDER BY sec.name ASC
+              )
+              FROM sections sec
+              INNER JOIN academic_years ay ON ay.id = sec.academic_year_id
+              LEFT JOIN staff_profiles sp ON sp.id = sec.class_teacher_id
+              LEFT JOIN users u ON u.id = sp.user_id
+              WHERE sec.class_id = sc.id
+                AND sec.school_id = ${schoolId}
+                ${sectionIdFilterClause}
+            ),
+            '[]'::json
+          ) AS "sections"
+        FROM school_classes sc
+        WHERE sc.school_id = ${schoolId}
+        ORDER BY sc.display_order ASC, sc.name ASC
+      `),
     );
   }
 

@@ -46,16 +46,28 @@ export const StudentsPage: React.FC = () => {
   const { showToast } = useNotifications();
   const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
 
-  const [students, setStudents] = useState<StudentRecord[]>([]);
-  const [classes, setClasses] = useState<SchoolClass[]>([]);
-  const [sections, setSections] = useState<ClassSection[]>([]);
-  const [registeredParents, setRegisteredParents] = useState<ParentDirectoryOption[]>([]);
+  const initialStudentsRes = studentsService.getCachedStudents({ page: 1 });
+  const initialClassesRes = studentsService.getCachedClasses();
+  const initialSectionsRes: ClassSection[] = (initialClassesRes ?? []).flatMap((cls) =>
+    (cls.sections ?? []).map((sec) => ({
+      ...sec,
+      schoolClass: sec.schoolClass ?? { id: cls.id, name: cls.name, displayOrder: cls.displayOrder },
+    })),
+  );
+  const initialParentsRes = isAdmin ? studentsService.getCachedParents() ?? [] : [];
+
+  const [students, setStudents] = useState<StudentRecord[]>(
+    (initialStudentsRes?.items ?? []).filter((s) => s.isActive !== false),
+  );
+  const [classes, setClasses] = useState<SchoolClass[]>(initialClassesRes ?? []);
+  const [sections, setSections] = useState<ClassSection[]>(initialSectionsRes);
+  const [registeredParents, setRegisteredParents] = useState<ParentDirectoryOption[]>(initialParentsRes);
   const [sectionFilter, setSectionFilter] = useState('');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [totalPages, setTotalPages] = useState(initialStudentsRes?.meta.totalPages ?? 1);
+  const [loading, setLoading] = useState(!initialStudentsRes);
   const [error, setError] = useState<string | null>(null);
 
   const [studentModal, setStudentModal] = useState(false);
@@ -72,13 +84,13 @@ export const StudentsPage: React.FC = () => {
 
   const [admissionNo, setAdmissionNo] = useState('');
   const [fullName, setFullName] = useState('');
-  const [sectionId, setSectionId] = useState('');
+  const [sectionId, setSectionId] = useState(initialSectionsRes[0]?.id ?? '');
   const [rollNo, setRollNo] = useState('');
   const [guardianPhone, setGuardianPhone] = useState('');
   const [parentFullName, setParentFullName] = useState('');
   const [className, setClassName] = useState('');
   const [sectionName, setSectionName] = useState('A');
-  const [selectedClassId, setSelectedClassId] = useState('');
+  const [selectedClassId, setSelectedClassId] = useState(initialClassesRes?.[0]?.id ?? '');
 
   const [editFullName, setEditFullName] = useState('');
   const [editSectionId, setEditSectionId] = useState('');
@@ -86,8 +98,8 @@ export const StudentsPage: React.FC = () => {
   const [editParentName, setEditParentName] = useState('');
   const [editParentPhone, setEditParentPhone] = useState('');
   const [editRelationship, setEditRelationship] = useState<'FATHER' | 'MOTHER' | 'GUARDIAN'>('GUARDIAN');
-  const classesLoadedRef = useRef(false);
-  const parentsLoadedRef = useRef(false);
+  const classesLoadedRef = useRef(Boolean(initialClassesRes));
+  const parentsLoadedRef = useRef(initialParentsRes.length > 0);
 
   const loadParentsLazy = useCallback(async () => {
     if (!isAdmin || parentsLoadedRef.current) return;
@@ -121,22 +133,32 @@ export const StudentsPage: React.FC = () => {
   }, []);
 
   const loadData = useCallback(async (forceClasses = false) => {
-    setLoading(true);
+    const queryParams = {
+      page,
+      search: debouncedSearch || undefined,
+      sectionId: sectionFilter || undefined,
+    };
+    const cachedStudents = forceClasses ? null : studentsService.getCachedStudents(queryParams);
+    if (cachedStudents) {
+      setStudents(cachedStudents.items.filter((s) => s.isActive !== false));
+      setTotalPages(cachedStudents.meta.totalPages);
+      setLoading(false);
+    } else if (students.length === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const [stuRes] = await Promise.all([
-        studentsService.listStudents({
-          page,
-          search: debouncedSearch || undefined,
-          sectionId: sectionFilter || undefined,
-        }),
+        studentsService.listStudents(queryParams),
         loadClassesMetadata(forceClasses),
       ]);
       setStudents(stuRes.items.filter((s) => s.isActive !== false));
       setTotalPages(stuRes.meta.totalPages);
       void loadParentsLazy();
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (!cachedStudents && students.length === 0) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }

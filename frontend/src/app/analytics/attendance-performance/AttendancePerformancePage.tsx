@@ -10,15 +10,24 @@ import { AttendancePerformanceResponse } from '@/types';
 import { currentMonthKey } from '@/utils';
 
 export const AttendancePerformancePage: React.FC = () => {
-  const [month, setMonth] = useState(currentMonthKey());
-  const [data, setData] = useState<AttendancePerformanceResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialMonth = currentMonthKey();
+  const initialData = analyticsService.getCachedAttendancePerformance(initialMonth);
+
+  const [month, setMonth] = useState(initialMonth);
+  const [data, setData] = useState<AttendancePerformanceResponse | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
 
   const loadAnalytics = useCallback(async () => {
     const seq = ++requestSeqRef.current;
-    setLoading(true);
+    const cached = analyticsService.getCachedAttendancePerformance(month);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await analyticsService.getAttendancePerformance(month);
@@ -26,7 +35,7 @@ export const AttendancePerformancePage: React.FC = () => {
         setData(res);
       }
     } catch (err) {
-      if (requestSeqRef.current === seq) {
+      if (requestSeqRef.current === seq && !cached) {
         setError(getApiErrorMessage(err));
       }
     } finally {

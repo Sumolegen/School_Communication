@@ -1,28 +1,86 @@
 import { PaginatedResponse, StaffAssignment, StaffMember } from '@/types';
+import { readOfflineCache, saveOfflineCache, tokenStorage } from '@/utils';
 import { apiClient } from './api';
 
 const STAFF_REQUEST_TIMEOUT_MS = 60000;
 const inFlightStaffGets = new Map<string, Promise<unknown>>();
+const memoryStaffCache = new Map<string, unknown>();
+
+function getAuthCacheScope(): string {
+  const token = tokenStorage.getAccessToken();
+  if (!token) return 'anon';
+  try {
+    const part = token.split('.')[1];
+    if (!part) return 'anon';
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as {
+      sub?: string;
+      schoolId?: string | null;
+      role?: string;
+    };
+    return `${json.sub ?? 'u'}_${json.schoolId ?? 'global'}_${json.role ?? 'r'}`;
+  } catch {
+    return token.slice(-16);
+  }
+}
+
+function buildScopedKey(key: string): string {
+  return `staff_${getAuthCacheScope()}_${key}`;
+}
+
+function readCachedStaff<T>(key: string): T | null {
+  const scoped = buildScopedKey(key);
+  if (memoryStaffCache.has(scoped)) {
+    return memoryStaffCache.get(scoped) as T;
+  }
+  const stored = readOfflineCache<T>(scoped);
+  if (stored) {
+    memoryStaffCache.set(scoped, stored.data);
+    return stored.data;
+  }
+  return null;
+}
+
+function writeCachedStaff<T>(key: string, data: T): void {
+  const scoped = buildScopedKey(key);
+  memoryStaffCache.set(scoped, data);
+  saveOfflineCache(scoped, data);
+}
+
+function clearStaffCache(): void {
+  memoryStaffCache.clear();
+  Object.keys(localStorage).forEach((k) => {
+    if (k.startsWith('sc_cache_staff_')) {
+      localStorage.removeItem(k);
+    }
+  });
+}
 
 function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
-  const existing = inFlightStaffGets.get(key) as Promise<T> | undefined;
+  const scoped = buildScopedKey(key);
+  const existing = inFlightStaffGets.get(scoped) as Promise<T> | undefined;
   if (existing) return existing;
 
   const promise = fetcher().finally(() => {
-    inFlightStaffGets.delete(key);
+    inFlightStaffGets.delete(scoped);
   });
-  inFlightStaffGets.set(key, promise);
+  inFlightStaffGets.set(scoped, promise);
   return promise;
 }
 
 export const staffService = {
+  getCachedStaff: (params?: { search?: string; teachersOnly?: boolean; page?: number; limit?: number }) => {
+    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.search ?? ''}`;
+    return readCachedStaff<PaginatedResponse<StaffMember>>(key);
+  },
+
   listStaff: (params?: { search?: string; teachersOnly?: boolean; page?: number; limit?: number }) => {
-    const key = `staff:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.search ?? ''}`;
+    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.search ?? ''}`;
     return dedupeGet(key, async () => {
       const { data } = await apiClient.get<PaginatedResponse<StaffMember>>('/staff', {
         params,
         timeout: STAFF_REQUEST_TIMEOUT_MS,
       });
+      writeCachedStaff(key, data);
       return data;
     });
   },
@@ -40,6 +98,7 @@ export const staffService = {
     const { data } = await apiClient.post<StaffMember>('/staff', payload, {
       timeout: STAFF_REQUEST_TIMEOUT_MS,
     });
+    clearStaffCache();
     return data;
   },
 
@@ -71,6 +130,7 @@ export const staffService = {
     const { data } = await apiClient.post<StaffAssignment>('/staff/assignments', payload, {
       timeout: STAFF_REQUEST_TIMEOUT_MS,
     });
+    clearStaffCache();
     return data;
   },
 
@@ -78,5 +138,6 @@ export const staffService = {
     await apiClient.delete(`/staff/assignments/${id}`, {
       timeout: STAFF_REQUEST_TIMEOUT_MS,
     });
+    clearStaffCache();
   },
 };

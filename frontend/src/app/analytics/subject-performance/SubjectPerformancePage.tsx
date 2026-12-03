@@ -10,12 +10,15 @@ import { studentsService } from '@/services/students.service';
 import { ClassSection, SubjectPerformanceItem } from '@/types';
 
 export const SubjectPerformancePage: React.FC = () => {
-  const [sections, setSections] = useState<ClassSection[]>([]);
+  const initialSections = studentsService.getCachedSections() ?? [];
+  const initialItems = analyticsService.getCachedSubjectPerformance(undefined);
+
+  const [sections, setSections] = useState<ClassSection[]>(initialSections);
   const [sectionId, setSectionId] = useState('');
-  const [items, setItems] = useState<SubjectPerformanceItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<SubjectPerformanceItem[]>(initialItems ?? []);
+  const [loading, setLoading] = useState(!initialItems);
   const [error, setError] = useState<string | null>(null);
-  const sectionsLoadedRef = useRef(false);
+  const sectionsLoadedRef = useRef(initialSections.length > 0);
 
   const loadSectionsLazy = useCallback(async () => {
     if (sectionsLoadedRef.current) return;
@@ -29,14 +32,22 @@ export const SubjectPerformancePage: React.FC = () => {
   }, []);
 
   const loadAnalytics = useCallback(async () => {
-    setLoading(true);
+    const cached = analyticsService.getCachedSubjectPerformance(sectionId || undefined);
+    if (cached) {
+      setItems(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
       const res = await analyticsService.getSubjectPerformance(sectionId || undefined);
       setItems(res);
       void loadSectionsLazy();
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (!cached) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
       setLoading(false);
     }
