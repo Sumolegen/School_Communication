@@ -102,6 +102,46 @@ export const staffService = {
     return data;
   },
 
+  updateStaff: async (
+    id: string,
+    payload: {
+      fullName?: string;
+      phone?: string;
+      employeeCode?: string;
+      email?: string;
+      designation?: string;
+      qualification?: string;
+      isTeacher?: boolean;
+      isActive?: boolean;
+    },
+  ) => {
+    const { data } = await apiClient.patch<StaffMember>(`/staff/${id}`, payload, {
+      timeout: STAFF_REQUEST_TIMEOUT_MS,
+    });
+    clearStaffCache();
+    return data;
+  },
+
+  deleteStaff: async (id: string) => {
+    try {
+      await apiClient.delete(`/staff/${id}`, {
+        timeout: STAFF_REQUEST_TIMEOUT_MS,
+      });
+    } catch (err) {
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (status === 404) {
+        await apiClient.patch(
+          `/staff/${id}`,
+          { isActive: false },
+          { timeout: STAFF_REQUEST_TIMEOUT_MS },
+        );
+      } else {
+        throw err;
+      }
+    }
+    clearStaffCache();
+  },
+
   listAssignments: (params?: { staffId?: string; sectionId?: string }) => {
     const key = `assignments:${params?.staffId ?? ''}:${params?.sectionId ?? ''}`;
     return dedupeGet(key, async () => {

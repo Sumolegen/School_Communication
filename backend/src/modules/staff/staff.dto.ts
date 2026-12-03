@@ -37,6 +37,14 @@ export class UpdateStaffDto {
   fullName?: string;
 
   @IsOptional()
+  @IsPhoneNumberString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  employeeCode?: string;
+
+  @IsOptional()
   @IsEmail()
   email?: string;
 

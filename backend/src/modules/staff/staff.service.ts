@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
@@ -92,6 +92,7 @@ export class StaffService {
         FROM staff_profiles sp
         INNER JOIN users u ON u.id = sp.user_id
         WHERE sp.school_id = ${schoolId}
+          AND sp.is_active = true
           ${teachersClause}
           ${searchClause}
         ORDER BY sp.created_at DESC
@@ -102,6 +103,7 @@ export class StaffService {
 
     const whereCount: Record<string, unknown> = {
       schoolId,
+      isActive: true,
       ...(query.teachersOnly ? { isTeacher: true } : {}),
       ...(trimmedSearch
         ? {
@@ -199,15 +201,47 @@ export class StaffService {
 
   async update(id: string, dto: UpdateStaffDto, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const existing = await this.prisma.staffProfile.findFirst({ where: { id, schoolId } });
+    const existing = await this.prisma.staffProfile.findFirst({
+      where: { id, schoolId },
+      include: { user: { select: { id: true, phone: true } } },
+    });
     if (!existing) throw new NotFoundException('Staff profile not found.');
 
+    const nextCode = dto.employeeCode !== undefined ? dto.employeeCode.trim() : undefined;
+    const nextPhone = dto.phone !== undefined ? dto.phone.replace(/[\s\-+]/g, '') : undefined;
+
+    if (nextCode && nextCode !== existing.employeeCode) {
+      const duplicateCode = await this.prisma.staffProfile.findFirst({
+        where: { schoolId, employeeCode: nextCode, id: { not: id } },
+        select: { id: true },
+      });
+      if (duplicateCode) {
+        throw new ConflictException('Employee code already exists in this school.');
+      }
+    }
+
+    if (nextPhone && nextPhone !== existing.user.phone) {
+      const duplicatePhone = await this.prisma.user.findFirst({
+        where: { schoolId, phone: nextPhone, id: { not: existing.userId } },
+        select: { id: true },
+      });
+      if (duplicatePhone) {
+        throw new ConflictException('A user with this mobile number already exists in this school.');
+      }
+    }
+
     return this.prisma.$transaction(async (tx) => {
-      if (dto.fullName !== undefined || dto.email !== undefined || dto.isActive !== undefined) {
+      if (
+        dto.fullName !== undefined ||
+        nextPhone !== undefined ||
+        dto.email !== undefined ||
+        dto.isActive !== undefined
+      ) {
         await tx.user.update({
           where: { id: existing.userId },
           data: {
             ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+            ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
             ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
             ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
           },
@@ -217,15 +251,52 @@ export class StaffService {
       return tx.staffProfile.update({
         where: { id },
         data: {
+          ...(nextCode !== undefined ? { employeeCode: nextCode } : {}),
           ...(dto.designation !== undefined ? { designation: dto.designation.trim() } : {}),
-          ...(dto.qualification !== undefined ? { qualification: dto.qualification } : {}),
+          ...(dto.qualification !== undefined ? { qualification: dto.qualification.trim() || null } : {}),
           ...(dto.isTeacher !== undefined ? { isTeacher: dto.isTeacher } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         },
         include: {
           user: { select: { id: true, fullName: true, phone: true, email: true, isActive: true } },
+          staffAssignments: {
+            include: {
+              section: { include: { schoolClass: true } },
+              subject: true,
+            },
+            orderBy: { createdAt: 'desc' },
+          },
         },
       });
     });
+  }
+
+  async remove(id: string, user: AuthUser) {
+    const schoolId = resolveEffectiveSchoolId(user);
+    const existing = await this.prisma.staffProfile.findFirst({ where: { id, schoolId } });
+    if (!existing) throw new NotFoundException('Staff profile not found.');
+    if (existing.userId === user.userId) {
+      throw new ForbiddenException('You cannot delete your own active account.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.section.updateMany({
+        where: { schoolId, classTeacherId: id },
+        data: { classTeacherId: null },
+      });
+      await tx.staffAssignment.deleteMany({
+        where: { schoolId, staffId: id },
+      });
+      await tx.staffProfile.update({
+        where: { id },
+        data: { isActive: false },
+      });
+      await tx.user.update({
+        where: { id: existing.userId },
+        data: { isActive: false },
+      });
+    });
+
+    return { deleted: true, id };
   }
 }

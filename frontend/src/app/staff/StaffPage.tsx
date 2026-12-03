@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
 import { FormField } from '@/components/forms/FormField';
+import { ConfirmDialog } from '@/components/modals/ConfirmDialog';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
@@ -34,9 +35,12 @@ export const StaffPage: React.FC = () => {
   const isAdmin = user?.role === 'SCHOOL_ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const initialStaffCache = staffService.getCachedStaff();
+  const initialActiveStaff = (initialStaffCache?.items ?? []).filter(
+    (s) => s.isActive !== false && s.user?.isActive !== false,
+  );
   const initialSectionsCache = studentsService.getCachedSections() ?? [];
 
-  const [staffList, setStaffList] = useState<StaffMember[]>(initialStaffCache?.items ?? []);
+  const [staffList, setStaffList] = useState<StaffMember[]>(initialActiveStaff);
   const [sections, setSections] = useState<ClassSection[]>(initialSectionsCache);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [loading, setLoading] = useState(!initialStaffCache);
@@ -44,6 +48,10 @@ export const StaffPage: React.FC = () => {
 
   const [staffModal, setStaffModal] = useState(false);
   const [assignModal, setAssignModal] = useState(false);
+  const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
+  const [deletingStaff, setDeletingStaff] = useState<StaffMember | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -51,7 +59,13 @@ export const StaffPage: React.FC = () => {
   const [designation, setDesignation] = useState('Subject Teacher');
   const [qualification, setQualification] = useState('');
 
-  const [assignStaffId, setAssignStaffId] = useState(initialStaffCache?.items[0]?.id ?? '');
+  const [editEmployeeCode, setEditEmployeeCode] = useState('');
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editDesignation, setEditDesignation] = useState('');
+  const [editQualification, setEditQualification] = useState('');
+
+  const [assignStaffId, setAssignStaffId] = useState(initialActiveStaff[0]?.id ?? '');
   const [assignSectionId, setAssignSectionId] = useState(initialSectionsCache[0]?.id ?? '');
   const [assignSubjectId, setAssignSubjectId] = useState('');
   const [isClassTeacher, setIsClassTeacher] = useState(false);
@@ -77,9 +91,10 @@ export const StaffPage: React.FC = () => {
   const loadData = useCallback(async (forceRefresh = false) => {
     const cached = forceRefresh ? null : staffService.getCachedStaff();
     if (cached) {
-      setStaffList(cached.items);
-      if (cached.items[0]) {
-        setAssignStaffId((prev) => prev || cached.items[0].id);
+      const cachedActive = cached.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
+      setStaffList(cachedActive);
+      if (cachedActive[0]) {
+        setAssignStaffId((prev) => prev || cachedActive[0].id);
       }
       setLoading(false);
     } else if (staffList.length === 0) {
@@ -88,9 +103,10 @@ export const StaffPage: React.FC = () => {
     setError(null);
     try {
       const staffRes = await staffService.listStaff();
-      setStaffList(staffRes.items);
-      if (staffRes.items[0]) {
-        setAssignStaffId((prev) => prev || staffRes.items[0].id);
+      const activeItems = staffRes.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
+      setStaffList(activeItems);
+      if (activeItems[0]) {
+        setAssignStaffId((prev) => prev || activeItems[0].id);
       }
       void loadAssignMetadataLazy();
     } catch (err) {
@@ -147,6 +163,91 @@ export const StaffPage: React.FC = () => {
       showToast('error', getApiErrorMessage(err));
     } finally {
       setSubmittingAssign(false);
+    }
+  };
+
+  const openEditStaffModal = (staff: StaffMember) => {
+    setEditingStaff(staff);
+    setEditEmployeeCode(staff.employeeCode);
+    setEditFullName(staff.user.fullName);
+    setEditPhone(staff.user.phone ?? '');
+    setEditDesignation(staff.designation);
+    setEditQualification(staff.qualification ?? '');
+  };
+
+  const handleEditStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStaff || savingEdit) return;
+
+    const trimmedCode = editEmployeeCode.trim();
+    const trimmedName = editFullName.trim();
+    const trimmedPhone = editPhone.trim();
+    const trimmedDesignation = editDesignation.trim();
+    const trimmedQual = editQualification.trim();
+
+    if (!trimmedCode || !trimmedName || !trimmedDesignation) {
+      showToast('error', 'Employee code, name, and designation are required.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const codeChanged = trimmedCode !== editingStaff.employeeCode;
+      const phoneChanged = Boolean(trimmedPhone && trimmedPhone !== (editingStaff.user.phone ?? ''));
+
+      const updated = await staffService.updateStaff(editingStaff.id, {
+        fullName: trimmedName,
+        designation: trimmedDesignation,
+        qualification: trimmedQual,
+        ...(codeChanged ? { employeeCode: trimmedCode } : {}),
+        ...(phoneChanged ? { phone: trimmedPhone } : {}),
+      });
+
+      setStaffList((prev) =>
+        prev.map((s) =>
+          s.id === updated.id
+            ? {
+                ...s,
+                ...updated,
+                user: { ...s.user, ...updated.user },
+                staffAssignments: updated.staffAssignments ?? s.staffAssignments,
+              }
+            : s,
+        ),
+      );
+      showToast('success', `Updated ${trimmedName} successfully.`);
+      setEditingStaff(null);
+      void loadData(true);
+    } catch (err) {
+      const msg = getApiErrorMessage(err);
+      if (msg.includes('should not exist')) {
+        showToast('error', 'Restart the backend server (Ctrl+C then npm start) to update Employee Code or Mobile Number.');
+      } else {
+        showToast('error', msg);
+      }
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteStaff = async () => {
+    if (!deletingStaff || deletingBusy) return;
+    setDeletingBusy(true);
+    const target = deletingStaff;
+    try {
+      await staffService.deleteStaff(target.id);
+      setStaffList((prev) => {
+        const remaining = prev.filter((s) => s.id !== target.id);
+        setAssignStaffId((curr) => (curr === target.id ? remaining[0]?.id ?? '' : curr));
+        return remaining;
+      });
+      showToast('success', `Removed ${target.user.fullName} from active staff.`);
+      setDeletingStaff(null);
+      void loadData(true);
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    } finally {
+      setDeletingBusy(false);
     }
   };
 
@@ -212,7 +313,39 @@ export const StaffPage: React.FC = () => {
                 );
               },
             },
-            ...(isAdmin ? [{ key: 'phone', header: 'Mobile', render: (s: StaffMember) => s.user.phone ?? '—' }] : []),
+            ...(isAdmin
+              ? [
+                  { key: 'phone', header: 'Mobile', render: (s: StaffMember) => s.user.phone ?? '—' },
+                  {
+                    key: 'actions',
+                    header: 'Actions',
+                    render: (s: StaffMember) => (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          style={{ padding: '6px 9px' }}
+                          title="Edit staff"
+                          aria-label={`Edit ${s.user.fullName}`}
+                          onClick={() => openEditStaffModal(s)}
+                        >
+                          <Pencil size={15} />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          style={{ padding: '6px 9px' }}
+                          title="Delete staff"
+                          aria-label={`Delete ${s.user.fullName}`}
+                          onClick={() => setDeletingStaff(s)}
+                        >
+                          <Trash2 size={15} />
+                        </Button>
+                      </div>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
       )}
@@ -303,6 +436,71 @@ export const StaffPage: React.FC = () => {
           </Button>
         </form>
       </Modal>
+
+      <Modal
+        open={Boolean(editingStaff)}
+        title={`Edit Staff — ${editingStaff?.user.fullName ?? ''}`}
+        onClose={() => !savingEdit && setEditingStaff(null)}
+      >
+        <form onSubmit={handleEditStaff}>
+          <div className="grid-2">
+            <FormField label="Employee Code" required>
+              <input
+                className="input"
+                value={editEmployeeCode}
+                onChange={(e) => setEditEmployeeCode(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Mobile Number" required>
+              <input
+                className="input"
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                required
+              />
+            </FormField>
+          </div>
+          <FormField label="Full Name" required>
+            <input
+              className="input"
+              value={editFullName}
+              onChange={(e) => setEditFullName(e.target.value)}
+              required
+            />
+          </FormField>
+          <div className="grid-2">
+            <FormField label="Designation" required>
+              <input
+                className="input"
+                value={editDesignation}
+                onChange={(e) => setEditDesignation(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Qualification">
+              <input
+                className="input"
+                value={editQualification}
+                onChange={(e) => setEditQualification(e.target.value)}
+              />
+            </FormField>
+          </div>
+          <Button type="submit" variant="accent" disabled={savingEdit}>
+            {savingEdit ? 'Saving...' : 'Save Changes'}
+          </Button>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deletingStaff)}
+        title="Delete Staff Member"
+        message={`Are you sure you want to remove ${deletingStaff?.user.fullName ?? 'this staff member'} (${deletingStaff?.employeeCode ?? ''}) from active staff?`}
+        confirmLabel="Delete"
+        busy={deletingBusy}
+        onConfirm={handleDeleteStaff}
+        onCancel={() => !deletingBusy && setDeletingStaff(null)}
+      />
     </div>
   );
 };
