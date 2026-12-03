@@ -4,7 +4,7 @@ import { tokenStorage } from '@/utils';
 
 export const apiClient = axios.create({
   baseURL: APP_CONFIG.API_BASE_URL,
-  timeout: 20000,
+  timeout: 45000,
 });
 
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -32,7 +32,22 @@ apiClient.interceptors.response.use(
     return response;
   },
   async (error: AxiosError<{ message?: string | string[] }>) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const originalRequest = error.config as InternalAxiosRequestConfig & {
+      _retry?: boolean;
+      _timeoutRetry?: boolean;
+    };
+
+    const isTimeoutOrNetwork =
+      error.code === 'ECONNABORTED' || error.message?.toLowerCase().includes('timeout');
+    if (
+      isTimeoutOrNetwork &&
+      originalRequest &&
+      originalRequest.method?.toLowerCase() === 'get' &&
+      !originalRequest._timeoutRetry
+    ) {
+      originalRequest._timeoutRetry = true;
+      return apiClient(originalRequest);
+    }
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
       const refreshToken = tokenStorage.getRefreshToken();

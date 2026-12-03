@@ -39,7 +39,7 @@ function buildSafeDatabaseUrl(rawUrl?: string): string | undefined {
         parsed.searchParams.set('pgbouncer', 'true');
       }
       if (!parsed.searchParams.has('connection_limit')) {
-        parsed.searchParams.set('connection_limit', parsed.port === '6543' ? '5' : '3');
+        parsed.searchParams.set('connection_limit', parsed.port === '6543' ? '10' : '5');
       }
       if (!parsed.searchParams.has('pool_timeout')) {
         parsed.searchParams.set('pool_timeout', '30');

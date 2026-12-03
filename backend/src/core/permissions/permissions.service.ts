@@ -7,6 +7,9 @@ import { UpsertSchoolPermissionOverrideDto } from './permissions.dto';
 
 @Injectable()
 export class PermissionsService {
+  private readonly permissionsCache = new Map<string, { permissions: string[]; expiresAt: number }>();
+  private readonly cacheTtlMs = 60_000;
+
   constructor(private readonly prisma: PrismaService) {}
 
   findAllCatalog() {
@@ -14,6 +17,12 @@ export class PermissionsService {
   }
 
   async getEffectiveRolePermissions(roleCode: RoleCode, schoolId?: string | null): Promise<string[]> {
+    const cacheKey = `${roleCode}:${schoolId ?? 'global'}`;
+    const cached = this.permissionsCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.permissions;
+    }
+
     const role = await this.prisma.role.findUnique({
       where: { code: roleCode },
       include: { rolePermissions: { include: { permission: true } } },
@@ -36,7 +45,9 @@ export class PermissionsService {
       }
     }
 
-    return Array.from(set).sort();
+    const result = Array.from(set).sort();
+    this.permissionsCache.set(cacheKey, { permissions: result, expiresAt: Date.now() + this.cacheTtlMs });
+    return result;
   }
 
   async getSchoolOverrides(user: AuthUser, schoolIdParam?: string) {
@@ -65,7 +76,7 @@ export class PermissionsService {
     if (!role) throw new NotFoundException(`Role "${dto.roleCode}" not found.`);
     if (!permission) throw new NotFoundException(`Permission "${dto.permissionCode}" not found.`);
 
-    return this.prisma.schoolPermissionOverride.upsert({
+    const saved = await this.prisma.schoolPermissionOverride.upsert({
       where: {
         schoolId_roleId_permissionId: {
           schoolId,
@@ -85,5 +96,7 @@ export class PermissionsService {
         permission: { select: { code: true, description: true } },
       },
     });
+    this.permissionsCache.delete(`${dto.roleCode}:${schoolId}`);
+    return saved;
   }
 }
