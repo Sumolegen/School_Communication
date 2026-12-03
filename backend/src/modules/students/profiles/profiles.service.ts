@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '@config/prisma.service';
+import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { RelationshipType, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
@@ -46,14 +46,22 @@ export class ProfilesService {
       where.id = { in: user.linkedStudentIds.length ? user.linkedStudentIds : ['__none__'] };
     }
 
-    const [items, total] = await Promise.all([
+    const items = await withDbConnectionRetry(() =>
       this.prisma.studentProfile.findMany({
         where,
         skip,
         take: limit,
         orderBy: [{ rollNo: 'asc' }, { fullName: 'asc' }],
         include: {
-          section: { include: { schoolClass: true } },
+          section: {
+            select: {
+              id: true,
+              name: true,
+              classId: true,
+              academicYearId: true,
+              schoolClass: { select: { id: true, name: true, displayOrder: true } },
+            },
+          },
           academicYear: { select: { id: true, name: true } },
           parentLinks: {
             include: {
@@ -62,8 +70,12 @@ export class ProfilesService {
           },
         },
       }),
-      this.prisma.studentProfile.count({ where }),
-    ]);
+    );
+
+    const total =
+      skip === 0 && items.length < limit
+        ? items.length
+        : await withDbConnectionRetry(() => this.prisma.studentProfile.count({ where }));
 
     return buildPaginatedResult(items, total, page, limit);
   }

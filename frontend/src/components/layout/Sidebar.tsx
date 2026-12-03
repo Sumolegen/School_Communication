@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -82,7 +82,29 @@ const NAV_GROUPS: NavGroup[] = [
 
 export const Sidebar: React.FC = () => {
   const { user, school } = useAuth();
+  const [isScrolling, setIsScrolling] = useState(false);
+  const scrollTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) {
+        window.clearTimeout(scrollTimerRef.current);
+      }
+    };
+  }, []);
+
   if (!user) return null;
+
+  const handleNavScroll = () => {
+    setIsScrolling(true);
+    if (scrollTimerRef.current !== null) {
+      window.clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = window.setTimeout(() => {
+      setIsScrolling(false);
+      scrollTimerRef.current = null;
+    }, 650);
+  };
 
   return (
     <aside className="sidebar">
@@ -104,7 +126,11 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      <nav style={{ flex: 1, overflowY: 'auto', padding: '12px 10px 24px' }}>
+      <nav
+        className={isScrolling ? 'auto-hide-scroll is-scrolling' : 'auto-hide-scroll'}
+        onScroll={handleNavScroll}
+        style={{ flex: 1, overflowY: 'auto', padding: '12px 10px 24px' }}
+      >
         {NAV_GROUPS.map((group) => {
           const visibleItems = group.items.filter((item) => !item.roles || item.roles.includes(user.role));
           if (visibleItems.length === 0) return null;

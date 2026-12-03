@@ -18,27 +18,40 @@ export const StudentPerformancePage: React.FC = () => {
   const [selectedStudentId, setSelectedStudentId] = useState(activeStudent?.id ?? '');
   const [data, setData] = useState<StudentAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingStudents, setLoadingStudents] = useState(isStaffOrAdmin);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (activeStudent?.id) setSelectedStudentId(activeStudent.id);
   }, [activeStudent?.id]);
 
-  useEffect(() => {
-    if (isStaffOrAdmin) {
-      studentsService
-        .listStudents({ limit: 100 })
-        .then((res) => {
-          setStudents(res.items);
-          if (!selectedStudentId && res.items[0]) setSelectedStudentId(res.items[0].id);
-        })
-        .catch(() => {});
+  const loadStudentsList = useCallback(async () => {
+    if (!isStaffOrAdmin) return;
+    setLoadingStudents(true);
+    setError(null);
+    try {
+      const res = await studentsService.listStudents({ limit: 100 });
+      const activeItems = res.items.filter((s) => s.isActive !== false);
+      setStudents(activeItems);
+      if (activeItems[0]) {
+        setSelectedStudentId((prev) => prev || activeItems[0].id);
+      }
+    } catch (err) {
+      setError(getApiErrorMessage(err));
+    } finally {
+      setLoadingStudents(false);
     }
   }, [isStaffOrAdmin]);
 
+  useEffect(() => {
+    void loadStudentsList();
+  }, [loadStudentsList]);
+
   const loadAnalytics = useCallback(async () => {
     if (!selectedStudentId) {
-      setLoading(false);
+      if (!loadingStudents) {
+        setLoading(false);
+      }
       return;
     }
     setLoading(true);
@@ -50,11 +63,19 @@ export const StudentPerformancePage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [selectedStudentId]);
+  }, [selectedStudentId, loadingStudents]);
 
   useEffect(() => {
     void loadAnalytics();
   }, [loadAnalytics]);
+
+  const handleRetry = () => {
+    if (isStaffOrAdmin && students.length === 0) {
+      void loadStudentsList();
+    } else {
+      void loadAnalytics();
+    }
+  };
 
   return (
     <div>
@@ -72,10 +93,10 @@ export const StudentPerformancePage: React.FC = () => {
         </div>
       )}
 
-      {loading ? (
+      {loading || loadingStudents ? (
         <LoadingState />
       ) : error ? (
-        <ErrorState message={error} onRetry={loadAnalytics} />
+        <ErrorState message={error} onRetry={handleRetry} />
       ) : !data ? (
         <EmptyState title="Select a student to view analytics" />
       ) : (

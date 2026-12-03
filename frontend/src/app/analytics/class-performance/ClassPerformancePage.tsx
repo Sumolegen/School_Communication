@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart } from '@/components/charts/BarChart';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -15,22 +15,32 @@ export const ClassPerformancePage: React.FC = () => {
   const [items, setItems] = useState<ClassPerformanceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const termsLoadedRef = useRef(false);
 
-  useEffect(() => {
-    academicsService.listExamTerms().then(setTerms).catch(() => {});
+  const loadTermsLazy = useCallback(async () => {
+    if (termsLoadedRef.current) return;
+    try {
+      const termList = await academicsService.listExamTerms();
+      termsLoadedRef.current = true;
+      setTerms(termList);
+    } catch {
+      // Optional term filter; ignore transient background errors
+    }
   }, []);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setItems(await analyticsService.getClassPerformance(termId || undefined));
+      const res = await analyticsService.getClassPerformance(termId || undefined);
+      setItems(res);
+      void loadTermsLazy();
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [termId]);
+  }, [termId, loadTermsLazy]);
 
   useEffect(() => {
     void loadAnalytics();

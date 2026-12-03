@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart } from '@/components/charts/BarChart';
 import { DonutChart } from '@/components/charts/DonutChart';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -14,16 +14,25 @@ export const AttendancePerformancePage: React.FC = () => {
   const [data, setData] = useState<AttendancePerformanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   const loadAnalytics = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      setData(await analyticsService.getAttendancePerformance(month));
+      const res = await analyticsService.getAttendancePerformance(month);
+      if (requestSeqRef.current === seq) {
+        setData(res);
+      }
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      if (requestSeqRef.current === seq) {
+        setError(getApiErrorMessage(err));
+      }
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [month]);
 
