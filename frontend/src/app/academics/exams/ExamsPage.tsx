@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
-import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -14,6 +13,15 @@ import { getApiErrorMessage } from '@/services/api';
 import { ExamTermItem, ExamTermType } from '@/types';
 import { formatDate, todayIsoDate } from '@/utils';
 
+function inferTermType(name: string, fallback: ExamTermType = 'UNIT_TEST'): ExamTermType {
+  const lower = name.toLowerCase();
+  if (lower.includes('annual') || lower.includes('final')) return 'ANNUAL';
+  if (lower.includes('half') || lower.includes('mid')) return 'HALF_YEARLY';
+  if (lower.includes('quarter') || lower.includes('quater')) return 'QUARTERLY';
+  if (lower.includes('unit')) return 'UNIT_TEST';
+  return fallback;
+}
+
 export const ExamsPage: React.FC = () => {
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
@@ -26,7 +34,6 @@ export const ExamsPage: React.FC = () => {
   const [editingTerm, setEditingTerm] = useState<ExamTermItem | null>(null);
 
   const [name, setName] = useState('');
-  const [termType, setTermType] = useState<ExamTermType>('UNIT_TEST');
   const [startDate, setStartDate] = useState(todayIsoDate());
   const [endDate, setEndDate] = useState(todayIsoDate());
 
@@ -49,7 +56,6 @@ export const ExamsPage: React.FC = () => {
   const openCreateModal = () => {
     setEditingTerm(null);
     setName('');
-    setTermType('UNIT_TEST');
     setStartDate(todayIsoDate());
     setEndDate(todayIsoDate());
     setModalOpen(true);
@@ -58,7 +64,6 @@ export const ExamsPage: React.FC = () => {
   const openEditModal = (term: ExamTermItem) => {
     setEditingTerm(term);
     setName(term.name);
-    setTermType(term.termType);
     setStartDate(term.startDate.slice(0, 10));
     setEndDate(term.endDate.slice(0, 10));
     setModalOpen(true);
@@ -66,12 +71,23 @@ export const ExamsPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const resolvedTermType = inferTermType(name, editingTerm?.termType ?? 'UNIT_TEST');
     try {
       if (editingTerm) {
-        await academicsService.updateExamTerm(editingTerm.id, { name, termType, startDate, endDate });
+        await academicsService.updateExamTerm(editingTerm.id, {
+          name,
+          termType: resolvedTermType,
+          startDate,
+          endDate,
+        });
         showToast('success', 'Exam term updated.');
       } else {
-        await academicsService.createExamTerm({ name, termType, startDate, endDate });
+        await academicsService.createExamTerm({
+          name,
+          termType: resolvedTermType,
+          startDate,
+          endDate,
+        });
         showToast('success', 'Exam term created.');
       }
       setModalOpen(false);
@@ -118,7 +134,6 @@ export const ExamsPage: React.FC = () => {
           rowKey={(t) => t.id}
           columns={[
             { key: 'name', header: 'Exam Term', render: (t) => <strong>{t.name}</strong> },
-            { key: 'type', header: 'Term Type', render: (t) => <Badge variant="primary">{t.termType}</Badge> },
             { key: 'start', header: 'Start Date', render: (t) => formatDate(t.startDate) },
             { key: 'end', header: 'End Date', render: (t) => formatDate(t.endDate) },
             ...(canManage
@@ -166,14 +181,6 @@ export const ExamsPage: React.FC = () => {
         <form onSubmit={handleSave}>
           <FormField label="Term Name" required>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Quarterly Exam 2026" required />
-          </FormField>
-          <FormField label="Term Category" required>
-            <select className="select" value={termType} onChange={(e) => setTermType(e.target.value as ExamTermType)}>
-              <option value="UNIT_TEST">UNIT_TEST</option>
-              <option value="QUARTERLY">QUARTERLY</option>
-              <option value="HALF_YEARLY">HALF_YEARLY</option>
-              <option value="ANNUAL">ANNUAL</option>
-            </select>
           </FormField>
           <div className="grid-2">
             <FormField label="Start Date" required>

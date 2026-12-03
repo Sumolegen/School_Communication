@@ -6,8 +6,9 @@ export class CreateExamTermDto {
   @IsString()
   name!: string;
 
+  @IsOptional()
   @IsEnum(ExamTermType)
-  termType!: ExamTermType;
+  termType?: ExamTermType;
 
   @IsDateOnlyString()
   startDate!: string;

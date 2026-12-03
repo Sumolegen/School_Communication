@@ -1,8 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
+import { ExamTermType } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import { resolveEffectiveSchoolId, toDateOnly } from '@shared/utils';
 import { CreateExamTermDto, UpdateExamTermDto } from './exams.dto';
+
+function inferTermType(name: string): ExamTermType {
+  const lower = name.toLowerCase();
+  if (lower.includes('annual') || lower.includes('final')) return ExamTermType.ANNUAL;
+  if (lower.includes('half') || lower.includes('mid')) return ExamTermType.HALF_YEARLY;
+  if (lower.includes('quarter')) return ExamTermType.QUARTERLY;
+  return ExamTermType.UNIT_TEST;
+}
 
 @Injectable()
 export class ExamsService {
@@ -43,7 +52,7 @@ export class ExamsService {
         schoolId,
         academicYearId,
         name: dto.name.trim(),
-        termType: dto.termType,
+        termType: dto.termType ?? inferTermType(dto.name),
         startDate,
         endDate,
       },
