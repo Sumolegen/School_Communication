@@ -24,14 +24,17 @@ export class MarksService {
     params: { studentId?: string; termId?: string; assessmentId?: string; sectionId?: string },
   ) {
     const schoolId = resolveEffectiveSchoolId(user);
-    const teacherSections = user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'];
+    const isScopedStaff =
+      user.role === RoleCode.TEACHER ||
+      user.role === RoleCode.VICE_PRINCIPAL ||
+      user.role === RoleCode.SECRETARY;
+    const scopedSections = user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'];
+
     const where: Record<string, unknown> = {
       schoolId,
       student: {
         isActive: true,
-        ...(user.role === RoleCode.TEACHER && !params.studentId
-          ? { sectionId: { in: teacherSections } }
-          : {}),
+        ...(isScopedStaff && !params.studentId ? { sectionId: { in: scopedSections } } : {}),
       },
     };
 
@@ -50,42 +53,18 @@ export class MarksService {
 
     const assessmentFilter: Record<string, unknown> = {};
     if (params.assessmentId) {
-<<<<<<< HEAD
       assessmentFilter.id = params.assessmentId;
     } else {
       if (params.termId) assessmentFilter.examTermId = params.termId;
       if (params.sectionId) assessmentFilter.sectionId = params.sectionId;
     }
 
-    if (user.role === RoleCode.TEACHER && !params.studentId && !params.sectionId) {
-      assessmentFilter.sectionId = { in: teacherSections };
+    if (isScopedStaff && !params.studentId && !params.sectionId) {
+      assessmentFilter.sectionId = { in: scopedSections };
     }
 
     if (Object.keys(assessmentFilter).length > 0) {
       where.assessment = assessmentFilter;
-=======
-      where.assessmentId = params.assessmentId;
-    }
-
-    if (params.sectionId) {
-      await assertSectionAccess(this.prisma, user, params.sectionId);
-    }
-
-    const isScopedStaff =
-      user.role === RoleCode.TEACHER ||
-      user.role === RoleCode.VICE_PRINCIPAL ||
-      user.role === RoleCode.SECRETARY;
-
-    if (params.termId || params.sectionId || (isScopedStaff && !params.studentId)) {
-      where.assessment = {
-        ...(params.termId ? { examTermId: params.termId } : {}),
-        ...(params.sectionId
-          ? { sectionId: params.sectionId }
-          : isScopedStaff
-            ? { sectionId: { in: user.assignedSectionIds.length ? user.assignedSectionIds : ['__none__'] } }
-            : {}),
-      };
->>>>>>> origin/sumathi
     }
 
     return this.prisma.examMark.findMany({
