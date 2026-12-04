@@ -72,7 +72,7 @@ function buildAttendanceReportPdf(params: {
       ),
     );
     ops.push('0.8 w 40 746 m 555 746 l S\n');
-    ops.push(drawText(40, 728, 'F2', 9.5, 'Adm #'));
+    ops.push(drawText(40, 728, 'F2', 9.5, 'Adm No'));
     ops.push(drawText(118, 728, 'F2', 9.5, 'Student Name'));
     ops.push(drawText(270, 728, 'F2', 9.5, 'Section'));
     ops.push(drawText(364, 728, 'F2', 9.5, 'Present'));
@@ -670,7 +670,7 @@ export const AttendancePage: React.FC = () => {
                         )}
                       </div>
                       <div style={{ fontSize: '0.78rem', color: isHalfDay ? '#334155' : 'var(--text-muted)' }}>
-                        Roll #{stu.rollNo || '—'} • Adm #{stu.admissionNo}
+                        Roll No {stu.rollNo || '—'} • Adm No {stu.admissionNo}
                       </div>
                     </div>
 
@@ -823,7 +823,7 @@ export const AttendancePage: React.FC = () => {
                         )}
                       </div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        Roll #{stu.rollNo || '—'} • Adm #{stu.admissionNo}
+                        Roll No {stu.rollNo || '—'} • Adm No {stu.admissionNo}
                       </div>
                     </div>
 
@@ -1030,7 +1030,7 @@ export const AttendancePage: React.FC = () => {
             rows={report.students}
             rowKey={(s) => s.studentId}
             columns={[
-              { key: 'adm', header: 'Admission #', render: (s) => s.admissionNo },
+              { key: 'adm', header: 'Admission No', render: (s) => s.admissionNo },
               { key: 'name', header: 'Student', render: (s) => <strong>{s.fullName}</strong> },
               { key: 'sec', header: 'Section', render: (s) => s.sectionName },
               { key: 'p', header: 'Present', render: (s) => s.present },

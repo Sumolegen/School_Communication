@@ -425,7 +425,7 @@ export const MarksPage: React.FC = () => {
               ) : (
                 adminSectionStudents.map((stu) => (
                   <option key={stu.id} value={stu.id}>
-                    {stu.fullName} ({stu.rollNo ? `Roll #${stu.rollNo}` : stu.admissionNo})
+                    {stu.fullName} ({stu.rollNo ? `Roll No ${stu.rollNo}` : stu.admissionNo})
                   </option>
                 ))
               )}
@@ -477,7 +477,7 @@ export const MarksPage: React.FC = () => {
                     </strong>{' '}
                     <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                       • {selectedAdminStudent?.admissionNo}
-                      {selectedAdminStudent?.rollNo ? ` • Roll #${selectedAdminStudent.rollNo}` : ''}
+                      {selectedAdminStudent?.rollNo ? ` • Roll No ${selectedAdminStudent.rollNo}` : ''}
                     </span>
                   </div>
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
@@ -596,7 +596,7 @@ export const MarksPage: React.FC = () => {
                 ) : (
                   teacherStudents.map((stu) => (
                     <option key={stu.id} value={stu.id}>
-                      {stu.fullName} ({stu.rollNo ? `Roll #${stu.rollNo}` : stu.admissionNo})
+                      {stu.fullName} ({stu.rollNo ? `Roll No ${stu.rollNo}` : stu.admissionNo})
                     </option>
                   ))
                 )}
@@ -745,7 +745,7 @@ export const MarksPage: React.FC = () => {
                 <option value="">All My Section Students</option>
                 {teacherStudents.map((stu) => (
                   <option key={stu.id} value={stu.id}>
-                    {stu.fullName} ({stu.rollNo ? `Roll #${stu.rollNo}` : stu.admissionNo})
+                    {stu.fullName} ({stu.rollNo ? `Roll No ${stu.rollNo}` : stu.admissionNo})
                   </option>
                 ))}
               </select>

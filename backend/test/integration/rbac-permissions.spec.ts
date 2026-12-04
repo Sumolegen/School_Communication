@@ -3,7 +3,9 @@ import { Reflector } from '@nestjs/core';
 import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { MarksService } from '@modules/academics/marks/marks.service';
+import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { ParentCommunicationService } from '@modules/communication/parent-communication/parent-communication.service';
+import { StaffService } from '@modules/staff/staff.service';
 import { RoleCode } from '@shared/enums';
 import { PermissionsGuard } from '@shared/guards/permissions.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
@@ -167,5 +169,57 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
         }),
       }),
     );
+  });
+
+  it('StaffService.findAll scopes TEACHER directory to teachers handling the same assignedSectionIds', async () => {
+    const prismaMock = {
+      staffProfile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'staff-anu',
+            userId: 'user-anu',
+            isTeacher: true,
+            user: { role: { code: RoleCode.TEACHER } },
+            staffAssignments: [{ sectionId: 'sec-3b' }],
+            classTeacherSections: [{ id: 'sec-3b' }],
+            secretaryClassAssignments: [],
+          },
+          {
+            id: 'staff-meranda',
+            userId: 'user-meranda',
+            isTeacher: true,
+            user: { role: { code: RoleCode.TEACHER } },
+            staffAssignments: [{ sectionId: 'sec-3b' }],
+            classTeacherSections: [],
+            secretaryClassAssignments: [],
+          },
+          {
+            id: 'staff-priya',
+            userId: 'user-priya',
+            isTeacher: true,
+            user: { role: { code: RoleCode.TEACHER } },
+            staffAssignments: [{ sectionId: 'sec-2a' }],
+            classTeacherSections: [{ id: 'sec-2a' }],
+            secretaryClassAssignments: [],
+          },
+        ]),
+      },
+    } as unknown as PrismaService;
+
+    const service = new StaffService(prismaMock, { log: jest.fn() } as unknown as AuditLogsService);
+    const teacherUser: AuthUser = {
+      userId: 'user-anu',
+      schoolId: 'school-a',
+      role: RoleCode.TEACHER,
+      permissions: [],
+      phone: '4567921265',
+      fullName: 'Anu',
+      staffId: 'staff-anu',
+      linkedStudentIds: [],
+      assignedSectionIds: ['sec-3b'],
+    };
+
+    const result = await service.findAll({}, teacherUser);
+    expect(result.items.map((item) => item.id)).toEqual(['staff-anu', 'staff-meranda']);
   });
 });

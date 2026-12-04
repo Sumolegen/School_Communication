@@ -425,7 +425,7 @@ export const StudentsPage: React.FC = () => {
           <input
             className="input"
             style={{ paddingLeft: 36 }}
-            placeholder="Search by student name, admission #, or roll #..."
+            placeholder="Search by student name, admission no, or roll no..."
             value={search}
             onChange={(e) => {
               setPage(1);
@@ -493,14 +493,14 @@ export const StudentsPage: React.FC = () => {
             rowKey={(s) => s.id}
             emptyTitle="No students found"
             columns={[
-              { key: 'adm', header: 'Admission #', render: (s) => <strong>{s.admissionNo}</strong> },
+              { key: 'adm', header: 'Admission No', render: (s) => <strong>{s.admissionNo}</strong> },
               { key: 'name', header: 'Student Name', render: (s) => s.fullName },
               {
                 key: 'class',
                 header: 'Class & Section',
                 render: (s) => `${s.section?.schoolClass?.name ?? ''} - ${s.section?.name ?? ''}`,
               },
-              { key: 'roll', header: 'Roll #', render: (s) => s.rollNo ?? '—' },
+              { key: 'roll', header: 'Roll No', render: (s) => s.rollNo ?? '—' },
               {
                 key: 'parentName',
                 header: 'Parent Name',

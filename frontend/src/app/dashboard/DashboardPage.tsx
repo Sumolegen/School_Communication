@@ -592,7 +592,7 @@ export const DashboardPage: React.FC = () => {
         title={student ? `${student.fullName}'s Dashboard` : `Welcome, ${user.fullName}`}
         subtitle={
           student
-            ? `${student.section?.schoolClass?.name ?? ''} - ${student.section?.name ?? ''} • Admission #${student.admissionNo}`
+            ? `${student.section?.schoolClass?.name ?? ''} - ${student.section?.name ?? ''} • Admission No ${student.admissionNo}`
             : 'No student profile linked yet.'
         }
       />

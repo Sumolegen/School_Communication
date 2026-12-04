@@ -299,7 +299,11 @@ export const StaffPage: React.FC = () => {
     <div>
       <PageHeader
         title="Staff Hierarchy & Teacher Assignments"
-        subtitle="School organizational structure, Vice Principal, Secretary Staff class allocations, and multi-class teacher assignments"
+        subtitle={
+          user?.role === 'TEACHER'
+            ? 'Teachers handling your assigned class & section'
+            : 'School organizational structure, Vice Principal, Secretary Staff class allocations, and multi-class teacher assignments'
+        }
         actions={
           <>
             {canAssignTeachers && assignableTeachers.length > 0 && (

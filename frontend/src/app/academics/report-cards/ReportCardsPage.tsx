@@ -215,7 +215,7 @@ export const ReportCardsPage: React.FC = () => {
               <strong>{report.student.fullName}</strong>
             </div>
             <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Admission #</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Admission No</div>
               <strong>{report.student.admissionNo}</strong>
             </div>
             <div>

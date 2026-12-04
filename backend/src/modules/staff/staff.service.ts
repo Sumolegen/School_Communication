@@ -121,7 +121,22 @@ export class StaffService {
       return teacherClassIds.some((cid) => allowedClassIds.has(cid));
     }
 
-    // TEACHER / PARENT / STUDENT see active teaching faculty
+    if (user.role === RoleCode.TEACHER) {
+      if (targetRole !== RoleCode.TEACHER || !staff.isTeacher) {
+        return false;
+      }
+      const allowedSectionIds = new Set(user.assignedSectionIds ?? []);
+      if (allowedSectionIds.size === 0) {
+        return staff.userId === user.userId;
+      }
+      const teacherSectionIds: string[] = [
+        ...(staff.staffAssignments ?? []).map((a: any) => a.sectionId ?? a.section?.id).filter(Boolean),
+        ...(staff.classTeacherSections ?? []).map((sec: any) => sec.id).filter(Boolean),
+      ];
+      return staff.userId === user.userId || teacherSectionIds.some((sid) => allowedSectionIds.has(sid));
+    }
+
+    // PARENT / STUDENT see active teaching faculty
     return targetRole === RoleCode.TEACHER && staff.isTeacher === true;
   }
 
