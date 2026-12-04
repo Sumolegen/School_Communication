@@ -19,10 +19,29 @@ const ALLOWED_MIME_TYPES = new Set([
 
 @Injectable()
 export class FilesService {
+  private readonly assetCache = new Map<
+    string,
+    { id: string; schoolId: string; storageKey: string; mimeType: string; originalName: string }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
   ) {}
+
+  private cacheAsset(asset: {
+    id: string;
+    schoolId: string;
+    storageKey: string;
+    mimeType: string;
+    originalName: string;
+  }): void {
+    if (this.assetCache.size >= 500 && !this.assetCache.has(asset.id)) {
+      const oldestKey = this.assetCache.keys().next().value;
+      if (oldestKey) this.assetCache.delete(oldestKey);
+    }
+    this.assetCache.set(asset.id, asset);
+  }
 
   private getUploadBaseDir(): string {
     const configured = this.configService.get<string>('app.uploadDir')?.trim();
@@ -68,16 +87,32 @@ export class FilesService {
       },
     });
 
-    return this.prisma.fileAsset.update({
+    const updated = await this.prisma.fileAsset.update({
       where: { id: created.id },
       data: { publicUrl: `/api/v1/files/${created.id}/download` },
     });
+    this.cacheAsset({
+      id: updated.id,
+      schoolId: updated.schoolId,
+      storageKey: updated.storageKey,
+      mimeType: updated.mimeType,
+      originalName: updated.originalName,
+    });
+    return updated;
   }
 
   async getFileForDownload(id: string, user: AuthUser) {
-    const asset = await this.prisma.fileAsset.findUnique({ where: { id } });
+    let asset = this.assetCache.get(id);
     if (!asset) {
-      throw new NotFoundException('File not found.');
+      const dbAsset = await this.prisma.fileAsset.findUnique({
+        where: { id },
+        select: { id: true, schoolId: true, storageKey: true, mimeType: true, originalName: true },
+      });
+      if (!dbAsset) {
+        throw new NotFoundException('File not found.');
+      }
+      asset = dbAsset;
+      this.cacheAsset(asset);
     }
     if (user.role !== RoleCode.SUPER_ADMIN && asset.schoolId !== user.schoolId) {
       throw new ForbiddenException('Cross-school file access is forbidden.');

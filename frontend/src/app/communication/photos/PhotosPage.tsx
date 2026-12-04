@@ -29,6 +29,7 @@ export const PhotosPage: React.FC = () => {
   const [albums, setAlbums] = useState<PhotoAlbumItem[]>([]);
   const [sections, setSections] = useState<ClassSection[]>([]);
   const [resolvedUrls, setResolvedUrls] = useState<Record<string, string>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
   const [previewItem, setPreviewItem] = useState<{ url: string; caption?: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,8 +53,25 @@ export const PhotosPage: React.FC = () => {
 
   const resolvePhotoUrls = useCallback(async (fileIds: string[], force = false) => {
     const activeGen = mountGenerationRef.current;
-    const missing = Array.from(new Set(fileIds)).filter((id) => {
-      if (!id || inFlightUrlIdsRef.current.has(id)) return false;
+    const uniqueIds = Array.from(new Set(fileIds)).filter(Boolean);
+    if (uniqueIds.length === 0) return;
+
+    if (!force) {
+      const immediateHits: Record<string, string> = {};
+      for (const id of uniqueIds) {
+        if (!resolvedUrlsRef.current[id]) {
+          const cached = filesService.getCachedBlobUrl(id);
+          if (cached) immediateHits[id] = cached;
+        }
+      }
+      if (Object.keys(immediateHits).length > 0 && isMountedRef.current && mountGenerationRef.current === activeGen) {
+        resolvedUrlsRef.current = { ...resolvedUrlsRef.current, ...immediateHits };
+        setResolvedUrls((prev) => ({ ...prev, ...immediateHits }));
+      }
+    }
+
+    const missing = uniqueIds.filter((id) => {
+      if (inFlightUrlIdsRef.current.has(id)) return false;
       return force || !resolvedUrlsRef.current[id];
     });
     if (missing.length === 0) return;
@@ -64,7 +82,7 @@ export const PhotosPage: React.FC = () => {
       const entries = await Promise.all(
         missing.map(async (id) => {
           try {
-            return [id, await filesService.getDownloadBlobUrl(id)] as const;
+            return [id, await filesService.getDownloadBlobUrl(id, force)] as const;
           } catch {
             return [id, ''] as const;
           }
@@ -72,16 +90,32 @@ export const PhotosPage: React.FC = () => {
       );
 
       if (!isMountedRef.current || mountGenerationRef.current !== activeGen) {
-        entries.forEach(([, url]) => {
-          if (url) URL.revokeObjectURL(url);
-        });
         return;
       }
 
       const nextEntries = Object.fromEntries(entries.filter(([, url]) => Boolean(url)));
+      const nextFailedIds = entries.filter(([, url]) => !url).map(([id]) => id);
+
       if (Object.keys(nextEntries).length > 0) {
         resolvedUrlsRef.current = { ...resolvedUrlsRef.current, ...nextEntries };
         setResolvedUrls((prev) => ({ ...prev, ...nextEntries }));
+        setFailedIds((prev) => {
+          const next = { ...prev };
+          Object.keys(nextEntries).forEach((id) => {
+            delete next[id];
+          });
+          return next;
+        });
+      }
+
+      if (nextFailedIds.length > 0) {
+        setFailedIds((prev) => {
+          const next = { ...prev };
+          nextFailedIds.forEach((id) => {
+            next[id] = true;
+          });
+          return next;
+        });
       }
     } finally {
       if (mountGenerationRef.current === activeGen) {
@@ -94,23 +128,27 @@ export const PhotosPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [data, secRes] = await Promise.all([
-        communicationService.listPhotoAlbums(),
-        studentsService.listSections().catch(() => []),
-      ]);
-      if (!isMountedRef.current) return;
-      setAlbums(data);
-      setSections(secRes);
+      const albumsPromise = communicationService.listPhotoAlbums().then((data) => {
+        if (isMountedRef.current) {
+          setAlbums(data);
+          setLoading(false);
+          const fileIds = data.flatMap((a) => a.photos.map((p) => p.file.id));
+          void resolvePhotoUrls(fileIds);
+        }
+        return data;
+      });
 
-      const fileIds = data.flatMap((a) => a.photos.map((p) => p.file.id));
-      void resolvePhotoUrls(fileIds);
+      const [secRes] = await Promise.all([
+        studentsService.listSections().catch(() => []),
+        albumsPromise,
+      ]);
+      if (isMountedRef.current) {
+        setSections(secRes);
+      }
     } catch (err) {
       if (!isMountedRef.current) return;
       setError(getApiErrorMessage(err));
-    } finally {
-      if (isMountedRef.current) {
-        setLoading(false);
-      }
+      setLoading(false);
     }
   }, [resolvePhotoUrls]);
 
@@ -121,14 +159,9 @@ export const PhotosPage: React.FC = () => {
     return () => {
       isMountedRef.current = false;
       mountGenerationRef.current += 1;
-      const toRevoke = resolvedUrlsRef.current;
       resolvedUrlsRef.current = {};
       inFlightUrlIdsRef.current.clear();
       failedUrlIdsRef.current.clear();
-      setResolvedUrls({});
-      Object.values(toRevoke).forEach((url) => {
-        if (url) URL.revokeObjectURL(url);
-      });
     };
   }, [loadAlbums]);
 
@@ -392,6 +425,8 @@ export const PhotosPage: React.FC = () => {
                             void resolvePhotoUrls([photo.file.id], true);
                           }}
                         />
+                      ) : failedIds[photo.file.id] ? (
+                        <div style={{ padding: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>Preview unavailable</div>
                       ) : (
                         <div style={{ padding: 12, fontSize: '0.78rem', color: 'var(--text-muted)' }}>Loading image...</div>
                       )}

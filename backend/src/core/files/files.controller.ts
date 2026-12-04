@@ -33,6 +33,7 @@ export class FilesController {
     const { asset, filePath } = await this.filesService.getFileForDownload(id, user);
     res.setHeader('Content-Type', asset.mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(asset.originalName)}"`);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
     fs.createReadStream(filePath).pipe(res);
   }
 }
