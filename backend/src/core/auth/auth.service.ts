@@ -20,6 +20,7 @@ import {
   RequestOtpDto,
   VerifyOtpDto,
 } from './auth.dto';
+import { clearJwtAuthCache } from './jwt.strategy';
 
 @Injectable()
 export class AuthService {
@@ -53,13 +54,26 @@ export class AuthService {
   private async findPreRegisteredUser(phoneInput: string, schoolCode?: string) {
     const phone = this.normalizePhone(phoneInput);
     if (schoolCode && schoolCode.trim()) {
-      const school = await this.resolveSchoolByCode(schoolCode);
-      const user = await withDbConnectionRetry(() =>
-        this.prisma.user.findFirst({
-          where: { schoolId: school!.id, phone },
-          include: { role: true, school: true },
+      const normalizedCode = schoolCode.trim().toUpperCase();
+      const school = await withDbConnectionRetry(() =>
+        this.prisma.school.findUnique({
+          where: { schoolCode: normalizedCode },
+          include: {
+            users: {
+              where: { phone },
+              take: 1,
+              include: { role: true, school: true },
+            },
+          },
         }),
       );
+      if (!school) {
+        throw new UnauthorizedException('Invalid school code.');
+      }
+      if (!school.isActive || school.subscriptionStatus === 'SUSPENDED') {
+        throw new ForbiddenException('This school account is currently suspended or inactive.');
+      }
+      const user = school.users[0];
       if (!user || !user.isPreRegistered || !user.isActive) {
         throw new UnauthorizedException('This mobile number is not pre-registered or active for this school.');
       }
@@ -347,6 +361,7 @@ export class AuthService {
   }
 
   async logout(user: AuthUser) {
+    clearJwtAuthCache(user.userId);
     await this.prisma.refreshToken.updateMany({
       where: { userId: user.userId, revokedAt: null },
       data: { revokedAt: new Date() },
@@ -458,31 +473,21 @@ export class AuthService {
     });
 
     const roleCode = user.role.code as RoleCode;
-    const permissions = await this.permissionsService.getEffectiveRolePermissions(roleCode, user.schoolId);
-
     const payload = {
       sub: user.id,
       schoolId: user.schoolId,
       role: roleCode,
     };
 
-    const accessToken = await this.jwtService.signAsync(payload);
     const refreshSecret =
       this.configService.get<string>('auth.jwtRefreshSecret') ?? 'dev-school-communication-refresh-secret';
     const refreshExpiresIn = this.configService.get<string>('auth.jwtRefreshExpiresIn') ?? '7d';
 
-    const refreshToken = await this.jwtService.signAsync(
-      { sub: user.id },
-      { secret: refreshSecret, expiresIn: refreshExpiresIn as never },
-    );
-
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        tokenHash: sha256(refreshToken),
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-      },
-    });
+    const [permissions, accessToken, refreshToken] = await Promise.all([
+      this.permissionsService.getEffectiveRolePermissions(roleCode, user.schoolId),
+      this.jwtService.signAsync(payload),
+      this.jwtService.signAsync({ sub: user.id }, { secret: refreshSecret, expiresIn: refreshExpiresIn as never }),
+    ]);
 
     const authUser: AuthUser = {
       userId: user.id,
@@ -496,7 +501,17 @@ export class AuthService {
       linkedStudentIds: [],
       assignedSectionIds: [],
     };
-    const students = await this.getLinkedStudents(authUser);
+
+    const [, students] = await Promise.all([
+      this.prisma.refreshToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: sha256(refreshToken),
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      }),
+      this.getLinkedStudents(authUser),
+    ]);
 
     return {
       accessToken,

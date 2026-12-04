@@ -1,4 +1,4 @@
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import { APP_CONFIG } from '@/constants';
 import { tokenStorage } from '@/utils';
 
@@ -7,7 +7,43 @@ export const apiClient = axios.create({
   timeout: 45000,
 });
 
+const DEFAULT_GET_CACHE_TTL_MS = 60_000;
+const NOTIFICATIONS_GET_CACHE_TTL_MS = 20_000;
+
+interface CachedGetEntry {
+  response: AxiosResponse;
+  expiresAt: number;
+}
+
+const getResponseCache = new Map<string, CachedGetEntry>();
+const inFlightGets = new Map<string, Promise<AxiosResponse>>();
+let cacheEpoch = 0;
+
+export function clearApiGetCache(): void {
+  cacheEpoch += 1;
+  getResponseCache.clear();
+  inFlightGets.clear();
+}
+
+function shouldSkipGetCache(url: string, config?: AxiosRequestConfig): boolean {
+  if (config?.responseType === 'blob' || config?.responseType === 'arraybuffer') return true;
+  if (url.includes('/files/')) return true;
+  const headers = config?.headers as Record<string, unknown> | undefined;
+  if (headers?.['x-bypass-cache'] || headers?.['Cache-Control'] === 'no-cache') return true;
+  return false;
+}
+
+function buildGetCacheKey(url: string, config?: AxiosRequestConfig): string {
+  const token = tokenStorage.getAccessToken() ?? 'anon';
+  const uri = apiClient.getUri({ url, params: config?.params });
+  return `${token}::${uri}`;
+}
+
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  const method = (config.method ?? 'get').toLowerCase();
+  if (method !== 'get') {
+    clearApiGetCache();
+  }
   const token = tokenStorage.getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -25,6 +61,10 @@ function resolveQueue(token: string | null) {
 
 apiClient.interceptors.response.use(
   (response) => {
+    const method = (response.config.method ?? 'get').toLowerCase();
+    if (method !== 'get') {
+      clearApiGetCache();
+    }
     const body = response.data as { success?: boolean; data?: unknown };
     if (body && typeof body === 'object' && 'success' in body && 'data' in body) {
       response.data = body.data;
@@ -53,6 +93,7 @@ apiClient.interceptors.response.use(
       const refreshToken = tokenStorage.getRefreshToken();
       if (!refreshToken || originalRequest.url?.includes('/auth/')) {
         tokenStorage.clearTokens();
+        clearApiGetCache();
         return Promise.reject(error);
       }
 
@@ -79,6 +120,7 @@ apiClient.interceptors.response.use(
       } catch (refreshError) {
         resolveQueue(null);
         tokenStorage.clearTokens();
+        clearApiGetCache();
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
@@ -88,6 +130,51 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+const originalGet = apiClient.get.bind(apiClient);
+apiClient.get = (<T = unknown, R = AxiosResponse<T>, D = unknown>(
+  url: string,
+  config?: AxiosRequestConfig<D>,
+): Promise<R> => {
+  if (shouldSkipGetCache(url, config)) {
+    return originalGet(url, config) as Promise<R>;
+  }
+
+  const key = buildGetCacheKey(url, config);
+  const now = Date.now();
+  const cached = getResponseCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return Promise.resolve({ ...cached.response } as unknown as R);
+  }
+
+  const existingInFlight = inFlightGets.get(key);
+  if (existingInFlight) {
+    return existingInFlight.then((res) => ({ ...res } as unknown as R));
+  }
+
+  const requestEpoch = cacheEpoch;
+  const ttl = url.includes('/communication/notifications')
+    ? NOTIFICATIONS_GET_CACHE_TTL_MS
+    : DEFAULT_GET_CACHE_TTL_MS;
+
+  const promise = originalGet<T, AxiosResponse<T>, D>(url, config) as Promise<AxiosResponse<T>>;
+  const trackedPromise = promise
+    .then((response) => {
+      if (requestEpoch === cacheEpoch && response.status >= 200 && response.status < 300) {
+        getResponseCache.set(key, {
+          response,
+          expiresAt: Date.now() + ttl,
+        });
+      }
+      return response;
+    })
+    .finally(() => {
+      inFlightGets.delete(key);
+    });
+
+  inFlightGets.set(key, trackedPromise);
+  return trackedPromise as unknown as Promise<R>;
+}) as typeof apiClient.get;
 
 export function getApiErrorMessage(err: unknown, fallback = 'Something went wrong.'): string {
   if (axios.isAxiosError(err)) {

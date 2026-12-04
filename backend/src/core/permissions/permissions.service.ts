@@ -9,6 +9,7 @@ import { UpsertSchoolPermissionOverrideDto } from './permissions.dto';
 @Injectable()
 export class PermissionsService {
   private readonly permissionsCache = new Map<string, { permissions: string[]; expiresAt: number }>();
+  private readonly inFlightPermissions = new Map<string, Promise<string[]>>();
   private readonly cacheTtlMs = 60_000;
 
   constructor(
@@ -27,31 +28,54 @@ export class PermissionsService {
       return cached.permissions;
     }
 
-    const role = await this.prisma.role.findUnique({
-      where: { code: roleCode },
-      include: { rolePermissions: { include: { permission: true } } },
-    });
-    if (!role) return [];
-
-    const set = new Set<string>(role.rolePermissions.map((rp) => rp.permission.code));
-
-    if (schoolId) {
-      const overrides = await this.prisma.schoolPermissionOverride.findMany({
-        where: { schoolId, roleId: role.id },
-        include: { permission: true },
-      });
-      for (const override of overrides) {
-        if (override.granted) {
-          set.add(override.permission.code);
-        } else {
-          set.delete(override.permission.code);
-        }
-      }
+    const existingInFlight = this.inFlightPermissions.get(cacheKey);
+    if (existingInFlight) {
+      return existingInFlight;
     }
 
-    const result = Array.from(set).sort();
-    this.permissionsCache.set(cacheKey, { permissions: result, expiresAt: Date.now() + this.cacheTtlMs });
-    return result;
+    const loader = (async () => {
+      const role = await this.prisma.role.findUnique({
+        where: { code: roleCode },
+        include: {
+          rolePermissions: { include: { permission: { select: { code: true } } } },
+          ...(schoolId
+            ? {
+                schoolOverrides: {
+                  where: { schoolId },
+                  include: { permission: { select: { code: true } } },
+                },
+              }
+            : {}),
+        },
+      });
+      if (!role) return [];
+
+      const set = new Set<string>(role.rolePermissions.map((rp) => rp.permission.code));
+
+      const overrides =
+        (role as unknown as { schoolOverrides?: Array<{ granted: boolean; permission: { code: string } }> })
+          .schoolOverrides ?? [];
+      if (schoolId && overrides.length > 0) {
+        for (const override of overrides) {
+          if (override.granted) {
+            set.add(override.permission.code);
+          } else {
+            set.delete(override.permission.code);
+          }
+        }
+      }
+
+      const result = Array.from(set).sort();
+      this.permissionsCache.set(cacheKey, { permissions: result, expiresAt: Date.now() + this.cacheTtlMs });
+      return result;
+    })();
+
+    this.inFlightPermissions.set(cacheKey, loader);
+    try {
+      return await loader;
+    } finally {
+      this.inFlightPermissions.delete(cacheKey);
+    }
   }
 
   async getSchoolOverrides(user: AuthUser, schoolIdParam?: string) {

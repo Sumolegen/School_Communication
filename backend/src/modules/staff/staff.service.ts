@@ -193,29 +193,43 @@ export class StaffService {
 
   async getHierarchy(user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
+    const fullAdmin = isFullSchoolAdmin(user);
 
-    const [allStaff, principalUsers] = await Promise.all([
+    const [allStaff, principalUsers, directPrincipalClasses] = await Promise.all([
       this.prisma.staffProfile.findMany({
         where: { schoolId, isActive: true, user: { isActive: true } },
         include: this.staffInclude(false),
         orderBy: { createdAt: 'asc' },
       }),
-      this.prisma.user.findMany({
-        where: {
-          schoolId,
-          isActive: true,
-          role: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } },
-        },
-        select: {
-          id: true,
-          fullName: true,
-          phone: true,
-          email: true,
-          role: { select: { code: true, name: true } },
-          staffProfile: { select: { id: true, employeeCode: true, designation: true } },
-        },
-        orderBy: { createdAt: 'asc' },
-      }),
+      user.role === RoleCode.SECRETARY
+        ? Promise.resolve([])
+        : this.prisma.user.findMany({
+            where: {
+              schoolId,
+              isActive: true,
+              role: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } },
+            },
+            select: {
+              id: true,
+              fullName: true,
+              phone: true,
+              email: true,
+              role: { select: { code: true, name: true } },
+              staffProfile: { select: { id: true, employeeCode: true, designation: true } },
+            },
+            orderBy: { createdAt: 'asc' },
+          }),
+      fullAdmin
+        ? this.prisma.schoolClass.findMany({
+            where: {
+              schoolId,
+              isActive: true,
+              secretaryAssignments: { none: {} },
+            },
+            orderBy: { displayOrder: 'asc' },
+            select: { id: true, name: true, displayOrder: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     const mapped = allStaff.map((s) => this.mapStaffRecord(s));
@@ -245,7 +259,7 @@ export class StaffService {
 
     const allSecretaries = mapped.filter((s) => s.roleCode === RoleCode.SECRETARY);
     const secretaries =
-      isFullSchoolAdmin(user)
+      fullAdmin
         ? allSecretaries
         : user.role === RoleCode.VICE_PRINCIPAL
           ? allSecretaries.filter((s) => {
@@ -258,22 +272,12 @@ export class StaffService {
       (s) => s.roleCode === RoleCode.TEACHER && this.isStaffVisibleToCaller(s, user),
     );
 
-    const directPrincipalClasses = await this.prisma.schoolClass.findMany({
-      where: {
-        schoolId,
-        isActive: true,
-        secretaryAssignments: { none: {} },
-      },
-      orderBy: { displayOrder: 'asc' },
-      select: { id: true, name: true, displayOrder: true },
-    });
-
     return {
       principal: user.role === RoleCode.SECRETARY ? null : principalRecord,
       vicePrincipal,
       secretaries,
       teachers,
-      principalDirectClasses: isFullSchoolAdmin(user) ? directPrincipalClasses : [],
+      principalDirectClasses: directPrincipalClasses,
     };
   }
 
