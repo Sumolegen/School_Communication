@@ -140,17 +140,12 @@ const NAV_GROUPS: NavGroup[] = [
     heading: 'Analytics',
     items: [
       { label: 'Student Analytics', to: ROUTES.ANALYTICS_STUDENT, icon: <BarChart3 size={18} /> },
-<<<<<<< HEAD
-      { label: 'Class Analytics', to: ROUTES.ANALYTICS_CLASS, icon: <BarChart3 size={18} />, roles: ['SUPER_ADMIN', 'SCHOOL_ADMIN', 'TEACHER'] },
-=======
-      { label: 'Subject Analytics', to: ROUTES.ANALYTICS_SUBJECT, icon: <BarChart3 size={18} /> },
       {
         label: 'Class Analytics',
         to: ROUTES.ANALYTICS_CLASS,
         icon: <BarChart3 size={18} />,
         roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'TEACHER'],
       },
->>>>>>> origin/sumathi
       { label: 'Attendance Analytics', to: ROUTES.ANALYTICS_ATTENDANCE, icon: <BarChart3 size={18} /> },
     ],
   },
