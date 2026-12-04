@@ -27,8 +27,7 @@ export const CircularsPage: React.FC = () => {
   const [items, setItems] = useState<CircularItem[]>([]);
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 300);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [filterDate, setFilterDate] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,8 +54,8 @@ export const CircularsPage: React.FC = () => {
     try {
       const res = await communicationService.listCirculars({
         search: debouncedSearch || undefined,
-        fromDate: fromDate || undefined,
-        toDate: toDate || undefined,
+        fromDate: filterDate || undefined,
+        toDate: filterDate || undefined,
       });
       setItems(res.items);
     } catch (err) {
@@ -64,7 +63,7 @@ export const CircularsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [debouncedSearch, fromDate, toDate]);
+  }, [debouncedSearch, filterDate]);
 
   useEffect(() => {
     void loadCirculars();
@@ -297,8 +296,14 @@ export const CircularsPage: React.FC = () => {
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <input type="date" className="input" style={{ width: 'auto' }} value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-        <input type="date" className="input" style={{ width: 'auto' }} value={toDate} onChange={(e) => setToDate(e.target.value)} />
+        <input
+          type="date"
+          aria-label="Filter by date"
+          className="input"
+          style={{ width: 'auto' }}
+          value={filterDate}
+          onChange={(e) => setFilterDate(e.target.value)}
+        />
       </div>
 
       {loading ? (
@@ -412,7 +417,24 @@ export const CircularsPage: React.FC = () => {
             {previewLoading ? (
               <LoadingState message="Opening circular..." />
             ) : previewError ? (
-              <ErrorState message={previewError} onRetry={() => void handleOpenCircular(previewCircular)} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <ErrorState message={previewError} onRetry={() => void handleOpenCircular(previewCircular)} />
+                {canModifyCircular(previewCircular) && (
+                  <div>
+                    <Button
+                      size="sm"
+                      variant="accent"
+                      onClick={() => {
+                        const target = previewCircular;
+                        closePreviewModal();
+                        openEditModal(target);
+                      }}
+                    >
+                      <Pencil size={14} /> Edit &amp; Re-upload File
+                    </Button>
+                  </div>
+                )}
+              </div>
             ) : previewUrl ? (
               isImageCircular(previewCircular.file) ? (
                 <div

@@ -4,4 +4,5 @@ coverage/
 *.log
 .DS_Store
 backend/.env.local
+backend/uploads/
 frontend/.env.local

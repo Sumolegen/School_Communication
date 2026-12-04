@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { FileMeta } from '@/types';
 import { compressImageIfNeeded, tokenStorage } from '@/utils';
 import { apiClient } from './api';
@@ -68,6 +69,28 @@ export const filesService = {
         const objectUrl = URL.createObjectURL(response.data);
         storeBlobUrl(key, objectUrl);
         return objectUrl;
+      })
+      .catch(async (err: unknown) => {
+        if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+          try {
+            const rawText = await err.response.data.text();
+            const parsed = JSON.parse(rawText) as { message?: string | string[] };
+            const backendMsg = Array.isArray(parsed.message) ? parsed.message.join(', ') : parsed.message;
+            if (typeof backendMsg === 'string' && backendMsg.trim()) {
+              throw new Error(backendMsg);
+            }
+          } catch (innerErr) {
+            if (innerErr instanceof Error && !(innerErr instanceof SyntaxError)) {
+              throw innerErr;
+            }
+          }
+        }
+        if (axios.isAxiosError(err) && err.response?.status === 404) {
+          throw new Error(
+            'Attachment file was not found on the server. Please edit this item and re-upload the file.',
+          );
+        }
+        throw err;
       })
       .finally(() => {
         inFlightDownloads.delete(key);

@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as fsSync from 'fs';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -19,6 +20,7 @@ const ALLOWED_MIME_TYPES = new Set([
 
 @Injectable()
 export class FilesService {
+  private contentColumnReady = false;
   private readonly assetCache = new Map<
     string,
     { id: string; schoolId: string; storageKey: string; mimeType: string; originalName: string }
@@ -45,7 +47,28 @@ export class FilesService {
 
   private getUploadBaseDir(): string {
     const configured = this.configService.get<string>('app.uploadDir')?.trim();
-    return configured ? path.resolve(configured) : path.join(os.tmpdir(), 'school-communication-uploads');
+    if (configured) return path.resolve(configured);
+    return fsSync.existsSync(path.resolve(process.cwd(), 'backend/package.json'))
+      ? path.resolve(process.cwd(), 'backend/uploads')
+      : path.resolve(process.cwd(), 'uploads');
+  }
+
+  private getLegacyTempDir(): string {
+    return path.join(os.tmpdir(), 'school-communication-uploads');
+  }
+
+  private async ensureContentColumn(): Promise<boolean> {
+    if (this.contentColumnReady) return true;
+    if (typeof this.prisma.$executeRawUnsafe !== 'function') return false;
+    try {
+      await this.prisma.$executeRawUnsafe(
+        'ALTER TABLE file_assets ADD COLUMN IF NOT EXISTS content BYTEA',
+      );
+      this.contentColumnReady = true;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async uploadFile(
@@ -91,6 +114,15 @@ export class FilesService {
       where: { id: created.id },
       data: { publicUrl: `/api/v1/files/${created.id}/download` },
     });
+
+    if (file.buffer && (await this.ensureContentColumn()) && typeof this.prisma.$executeRaw === 'function') {
+      try {
+        await this.prisma.$executeRaw`UPDATE file_assets SET content = ${file.buffer} WHERE id = ${updated.id}`;
+      } catch {
+        // Local disk copy already succeeded; keep upload non-fatal if DB blob write fails
+      }
+    }
+
     this.cacheAsset({
       id: updated.id,
       schoolId: updated.schoolId,
@@ -118,16 +150,42 @@ export class FilesService {
       throw new ForbiddenException('Cross-school file access is forbidden.');
     }
 
-    const filePath = path.join(this.getUploadBaseDir(), asset.storageKey);
-    const exists = await fs
-      .access(filePath)
+    const primaryPath = path.join(this.getUploadBaseDir(), asset.storageKey);
+    const legacyPath = path.join(this.getLegacyTempDir(), asset.storageKey);
+    const existsPrimary = await fs
+      .access(primaryPath)
       .then(() => true)
       .catch(() => false);
-
-    if (!exists) {
-      throw new NotFoundException('Stored file payload was not found on disk.');
+    if (existsPrimary) {
+      return { asset, filePath: primaryPath };
     }
 
-    return { asset, filePath };
+    const existsLegacy = await fs
+      .access(legacyPath)
+      .then(() => true)
+      .catch(() => false);
+    if (existsLegacy) {
+      return { asset, filePath: legacyPath };
+    }
+
+    if ((await this.ensureContentColumn()) && typeof this.prisma.$queryRaw === 'function') {
+      try {
+        const rows = await this.prisma.$queryRaw<Array<{ content: Uint8Array | Buffer | null }>>`
+          SELECT content FROM file_assets WHERE id = ${asset.id}
+        `;
+        const content = rows[0]?.content;
+        if (content && content.length > 0) {
+          await fs.mkdir(this.getUploadBaseDir(), { recursive: true });
+          await fs.writeFile(primaryPath, Buffer.from(content));
+          return { asset, filePath: primaryPath };
+        }
+      } catch {
+        // Fall through to NotFoundException below
+      }
+    }
+
+    throw new NotFoundException(
+      'Attachment file was not found on the server. Please edit this item and re-upload the file.',
+    );
   }
 }
