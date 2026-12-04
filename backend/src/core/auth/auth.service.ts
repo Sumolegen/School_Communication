@@ -172,70 +172,11 @@ export class AuthService {
     return this.issueSession(user.id, dto.fcmToken);
   }
 
-  async registerUser(dto: RegisterUserDto) {
-    if (
-      dto.roleCode === RoleCode.SUPER_ADMIN ||
-      dto.roleCode === RoleCode.PRINCIPAL ||
-      dto.roleCode === RoleCode.SCHOOL_ADMIN ||
-      dto.roleCode === RoleCode.VICE_PRINCIPAL ||
-      dto.roleCode === RoleCode.SECRETARY
-    ) {
-      throw new ForbiddenException('Privileged administrative and secretary roles cannot be self-registered.');
-    }
-
-    const school = await this.resolveSchoolByCode(dto.schoolCode);
-    if (!school) {
-      throw new BadRequestException('A valid school code is required.');
-    }
-
-    const role = await this.prisma.role.findUnique({
-      where: { code: dto.roleCode },
-    });
-    if (!role) {
-      throw new BadRequestException(`Role "${dto.roleCode}" is not recognized.`);
-    }
-
-    const cleanPhone = this.normalizePhone(dto.phone);
-    const existing = await this.prisma.user.findFirst({
-      where: { schoolId: school.id, phone: cleanPhone },
-    });
-    if (existing) {
-      throw new ConflictException('A user with this mobile number is already registered in this school.');
-    }
-
-    const pinOrPasswordHash = await hashSecret(dto.pinOrPassword);
-
-    const createdUserId = await this.prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          schoolId: school.id,
-          roleId: role.id,
-          phone: cleanPhone,
-          fullName: dto.fullName.trim(),
-          email: dto.email?.trim() || null,
-          pinOrPasswordHash,
-          isPreRegistered: true,
-          isActive: true,
-        },
-      });
-
-      if (dto.roleCode === RoleCode.TEACHER) {
-        await tx.staffProfile.create({
-          data: {
-            schoolId: school.id,
-            userId: user.id,
-            employeeCode: `EMP-${cleanPhone.slice(-6)}`,
-            designation: 'Teacher',
-            isTeacher: true,
-            isActive: true,
-          },
-        });
-      }
-
-      return user.id;
-    });
-
-    return this.issueSession(createdUserId, dto.fcmToken);
+  async registerUser(dto: RegisterUserDto): Promise<never> {
+    void dto;
+    throw new ForbiddenException(
+      'Self-registration is disabled. Only Principal / School Admin is allowed to create usernames and PINs for Parents and Teachers.',
+    );
   }
 
   async registerSchool(dto: RegisterSchoolDto) {

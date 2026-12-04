@@ -34,7 +34,7 @@ export class StaffController {
     return this.staffService.findOne(id, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequireAnyPermission('STAFF_MANAGE', 'TEACHER_MANAGE')
   @Post()
   create(
@@ -45,7 +45,7 @@ export class StaffController {
     return this.staffService.create(dto, user, schoolId);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequireAnyPermission('STAFF_MANAGE', 'TEACHER_MANAGE')
   @Patch(':id')
   update(
@@ -56,7 +56,7 @@ export class StaffController {
     return this.staffService.update(id, dto, user);
   }
 
-  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN, RoleCode.VICE_PRINCIPAL)
+  @Roles(RoleCode.SUPER_ADMIN, RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN)
   @RequireAnyPermission('STAFF_MANAGE', 'TEACHER_MANAGE')
   @Delete(':id')
   remove(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {

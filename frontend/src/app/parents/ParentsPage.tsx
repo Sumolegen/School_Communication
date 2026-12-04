@@ -9,15 +9,19 @@ import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { DataTable } from '@/components/tables/DataTable';
 import { Pagination } from '@/components/tables/Pagination';
-import { useDebounce, useNotifications, usePermissions } from '@/hooks';
+import { isPrincipalOrAdmin } from '@/constants';
+import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ParentAccountRecord, SchoolClass, StudentRecord } from '@/types';
 
 export const ParentsPage: React.FC = () => {
+  const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
+  const isAdmin = isPrincipalOrAdmin(user?.role);
   const canManage = hasPermission('PARENT_MANAGE');
+  const canCreateCredentials = isAdmin && canManage;
 
   const [parents, setParents] = useState<ParentAccountRecord[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -129,10 +133,14 @@ export const ParentsPage: React.FC = () => {
 
     try {
       await studentsService.updateParentAccount(editingParent.id, {
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        email: email.trim() || undefined,
-        ...(pinOrPassword.trim() ? { newPinOrPassword: pinOrPassword.trim() } : {}),
+        ...(isAdmin
+          ? {
+              fullName: fullName.trim(),
+              phone: phone.trim(),
+              email: email.trim() || undefined,
+              ...(pinOrPassword.trim() ? { newPinOrPassword: pinOrPassword.trim() } : {}),
+            }
+          : {}),
         ...(addStudentIds.length ? { addStudentIds } : {}),
         ...(removeStudentIds.length ? { removeStudentIds } : {}),
         relationship,
@@ -161,7 +169,7 @@ export const ParentsPage: React.FC = () => {
         title="Parent Accounts & Child Linking"
         subtitle="Manage parent logins and multi-child links within your authorized classes"
         actions={
-          canManage && (
+          canCreateCredentials && (
             <Button
               variant="accent"
               onClick={() => {
@@ -277,18 +285,26 @@ export const ParentsPage: React.FC = () => {
                       header: 'Actions',
                       render: (p: ParentAccountRecord) => (
                         <div style={{ display: 'flex', gap: 6 }}>
-                          <Button size="sm" variant="outline" style={{ padding: '6px 9px' }} onClick={() => openEditModal(p)}>
-                            <Pencil size={14} />
-                          </Button>
                           <Button
                             size="sm"
-                            variant={p.isActive ? 'danger' : 'primary'}
+                            variant="outline"
                             style={{ padding: '6px 9px' }}
-                            title={p.isActive ? 'Deactivate parent' : 'Activate parent'}
-                            onClick={() => handleToggleParentActive(p)}
+                            title={isAdmin ? 'Edit parent & credentials' : 'Link children'}
+                            onClick={() => openEditModal(p)}
                           >
-                            {p.isActive ? <UserX size={14} /> : <UserCheck size={14} />}
+                            <Pencil size={14} />
                           </Button>
+                          {isAdmin && (
+                            <Button
+                              size="sm"
+                              variant={p.isActive ? 'danger' : 'primary'}
+                              style={{ padding: '6px 9px' }}
+                              title={p.isActive ? 'Deactivate parent' : 'Activate parent'}
+                              onClick={() => handleToggleParentActive(p)}
+                            >
+                              {p.isActive ? <UserX size={14} /> : <UserCheck size={14} />}
+                            </Button>
+                          )}
                         </div>
                       ),
                     },
@@ -309,27 +325,44 @@ export const ParentsPage: React.FC = () => {
         }}
       >
         <form onSubmit={editingParent ? handleUpdateParent : handleCreateParent}>
+          {!isAdmin && editingParent && (
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'var(--bg-muted)',
+                border: '1px solid var(--border-color)',
+                fontSize: '0.82rem',
+                color: 'var(--text-secondary)',
+                marginBottom: 12,
+              }}
+            >
+              Only Principal / School Admin can create or modify Parent user name, mobile login, or PIN. You can manage child links below.
+            </div>
+          )}
           <div className="grid-2">
-            <FormField label="Parent Full Name" required>
-              <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+            <FormField label="Parent Full Name" required={isAdmin}>
+              <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required={isAdmin} disabled={!isAdmin} />
             </FormField>
-            <FormField label="Mobile Number" required>
-              <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+            <FormField label="Mobile Number" required={isAdmin}>
+              <input className="input" value={phone} onChange={(e) => setPhone(e.target.value)} required={isAdmin} disabled={!isAdmin} />
             </FormField>
           </div>
           <div className="grid-2">
             <FormField label="Email (optional)">
-              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!isAdmin} />
             </FormField>
-            <FormField label={editingParent ? 'Reset PIN / Password (optional)' : 'PIN / Password (auto-generated if blank)'}>
-              <input
-                className="input"
-                type="password"
-                value={pinOrPassword}
-                onChange={(e) => setPinOrPassword(e.target.value)}
-                placeholder={editingParent ? 'Leave blank to keep existing' : 'Auto 6-digit PIN if blank'}
-              />
-            </FormField>
+            {isAdmin && (
+              <FormField label={editingParent ? 'Reset PIN / Password (optional)' : 'PIN / Password (auto-generated if blank)'}>
+                <input
+                  className="input"
+                  type="password"
+                  value={pinOrPassword}
+                  onChange={(e) => setPinOrPassword(e.target.value)}
+                  placeholder={editingParent ? 'Leave blank to keep existing' : 'Auto 6-digit PIN if blank'}
+                />
+              </FormField>
+            )}
           </div>
           <FormField label="Relationship">
             <select

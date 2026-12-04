@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
@@ -263,6 +263,13 @@ export class ProfilesService {
 
   async create(dto: CreateStudentDto, user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
+    const isAdmin = isFullSchoolAdmin(user);
+
+    if (!isAdmin && (dto.studentLoginPhone?.trim() || dto.studentPin?.trim() || dto.parentPin?.trim())) {
+      throw new ForbiddenException(
+        'Only Principal / School Admin is allowed to create user logins and PINs for parents or students.',
+      );
+    }
 
     const section = await assertSectionAccess(this.prisma, user, dto.sectionId);
     const academicYearId = dto.academicYearId ?? section.academicYearId;
@@ -341,37 +348,41 @@ export class ProfilesService {
           where: { schoolId, phone: cleanGuardianPhone },
         });
         if (!parentUser) {
-          parentUser = await tx.user.create({
-            data: {
-              schoolId,
-              roleId: parentRole.id,
-              phone: cleanGuardianPhone,
-              fullName: dto.parentFullName?.trim() || `Parent of ${dto.fullName.trim()}`,
-              pinOrPasswordHash: defaultPinHash,
-              isPreRegistered: true,
-              isActive: true,
-            },
-          });
-          if (!dto.parentPin) {
-            createdParentCredentials = { phone: cleanGuardianPhone, temporaryPin: generatedParentPin };
+          if (isAdmin) {
+            parentUser = await tx.user.create({
+              data: {
+                schoolId,
+                roleId: parentRole.id,
+                phone: cleanGuardianPhone,
+                fullName: dto.parentFullName?.trim() || `Parent of ${dto.fullName.trim()}`,
+                pinOrPasswordHash: defaultPinHash,
+                isPreRegistered: true,
+                isActive: true,
+              },
+            });
+            if (!dto.parentPin) {
+              createdParentCredentials = { phone: cleanGuardianPhone, temporaryPin: generatedParentPin };
+            }
           }
-        } else if (dto.parentFullName?.trim() && parentUser.fullName.startsWith('Parent of ')) {
+        } else if (isAdmin && dto.parentFullName?.trim() && parentUser.fullName.startsWith('Parent of ')) {
           parentUser = await tx.user.update({
             where: { id: parentUser.id },
             data: { fullName: dto.parentFullName.trim() },
           });
         }
-        await tx.parentStudentLink.upsert({
-          where: { parentUserId_studentId: { parentUserId: parentUser.id, studentId: student.id } },
-          update: {},
-          create: {
-            schoolId,
-            parentUserId: parentUser.id,
-            studentId: student.id,
-            relationship: dto.parentRelationship ?? RelationshipType.GUARDIAN,
-            isPrimary: true,
-          },
-        });
+        if (parentUser) {
+          await tx.parentStudentLink.upsert({
+            where: { parentUserId_studentId: { parentUserId: parentUser.id, studentId: student.id } },
+            update: {},
+            create: {
+              schoolId,
+              parentUserId: parentUser.id,
+              studentId: student.id,
+              relationship: dto.parentRelationship ?? RelationshipType.GUARDIAN,
+              isPrimary: true,
+            },
+          });
+        }
       }
 
       return tx.studentProfile.findUnique({
@@ -472,6 +483,11 @@ export class ProfilesService {
   async linkParent(studentId: string, dto: LinkParentDto, user: AuthUser) {
     const stuAccess = await assertStudentAccess(this.prisma, user, studentId, { allowInactiveForStaff: true });
     const schoolId = stuAccess.schoolId;
+    const isAdmin = isFullSchoolAdmin(user);
+
+    if (!isAdmin && dto.parentPin?.trim()) {
+      throw new ForbiddenException('Only Principal / School Admin is allowed to set Parent PINs.');
+    }
 
     const parentRole = await this.prisma.role.findUnique({ where: { code: RoleCode.PARENT } });
     if (!parentRole) throw new BadRequestException('Parent role not initialized.');
@@ -484,6 +500,11 @@ export class ProfilesService {
     const result = await this.prisma.$transaction(async (tx) => {
       let parentUser = await tx.user.findFirst({ where: { schoolId, phone: cleanPhone } });
       if (!parentUser) {
+        if (!isAdmin) {
+          throw new ForbiddenException(
+            'Parent account does not exist for this mobile number. Only Principal / School Admin can create Parent user names and PINs.',
+          );
+        }
         parentUser = await tx.user.create({
           data: {
             schoolId,
@@ -496,7 +517,7 @@ export class ProfilesService {
           },
         });
         createdNewParent = !dto.parentPin;
-      } else if (dto.parentFullName?.trim() && parentUser.fullName !== dto.parentFullName.trim()) {
+      } else if (isAdmin && dto.parentFullName?.trim() && parentUser.fullName !== dto.parentFullName.trim()) {
         parentUser = await tx.user.update({
           where: { id: parentUser.id },
           data: { fullName: dto.parentFullName.trim() },

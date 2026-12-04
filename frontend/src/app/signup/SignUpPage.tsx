@@ -1,30 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, ShieldCheck, UserCheck, UserPlus, Users } from 'lucide-react';
+import { Building2, Lock, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { PasswordInput } from '@/components/forms/PasswordInput';
 import { ROUTES, UI_STRINGS } from '@/constants';
 import { useAuth, useNotifications } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
-import { schoolService } from '@/services/school.service';
-import { RoleCode } from '@/types';
 import { applySchoolTheme } from '@/utils';
 
 export const SignUpPage: React.FC = () => {
-  const { isAuthenticated, signupUser, signupSchool } = useAuth();
+  const { isAuthenticated, signupSchool } = useAuth();
   const { showToast } = useNotifications();
   const navigate = useNavigate();
 
-  const [signupType, setSignupType] = useState<'MEMBER' | 'SCHOOL'>('MEMBER');
-
-  // Member fields
-  const [schoolCode, setSchoolCode] = useState('DEMO01');
-  const [roleCode, setRoleCode] = useState<RoleCode>('PARENT');
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [pinOrPassword, setPinOrPassword] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
+  const [signupType, setSignupType] = useState<'SCHOOL' | 'INFO'>('SCHOOL');
 
   // School fields
   const [schoolName, setSchoolName] = useState('');
@@ -35,9 +24,6 @@ export const SignUpPage: React.FC = () => {
   const [adminPassword, setAdminPassword] = useState('');
   const [confirmAdminPassword, setConfirmAdminPassword] = useState('');
 
-  const [schoolPreview, setSchoolPreview] = useState<{ name: string; logoUrl?: string | null }>({
-    name: UI_STRINGS.en.appName,
-  });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,58 +33,9 @@ export const SignUpPage: React.FC = () => {
     }
   }, [isAuthenticated, navigate]);
 
-  const loadSchoolBranding = async (code: string) => {
-    const trimmed = code.trim().toUpperCase();
-    if (!trimmed) {
-      applySchoolTheme('#0F294A', '#D97706');
-      setSchoolPreview({ name: UI_STRINGS.en.appName });
-      return;
-    }
-    try {
-      const cfg = await schoolService.getPublicConfig(trimmed);
-      setSchoolPreview({ name: cfg.name, logoUrl: cfg.logoUrl });
-      applySchoolTheme(cfg.primaryColor, cfg.accentColor);
-    } catch {
-      // Keep fallback
-    }
-  };
-
   useEffect(() => {
-    if (signupType === 'MEMBER') {
-      void loadSchoolBranding(schoolCode);
-    } else {
-      applySchoolTheme('#0F294A', '#D97706');
-      setSchoolPreview({ name: schoolName.trim() || UI_STRINGS.en.appName });
-    }
-  }, [schoolCode, signupType, schoolName]);
-
-  const handleMemberSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (pinOrPassword !== confirmPin) {
-      setError('PIN / Password confirmation does not match.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      await signupUser({
-        schoolCode: schoolCode.trim().toUpperCase(),
-        roleCode,
-        fullName: fullName.trim(),
-        phone: phone.trim(),
-        email: email.trim() || undefined,
-        pinOrPassword,
-      });
-      showToast('success', 'Account created successfully! Welcome to your school portal.');
-      navigate(ROUTES.DASHBOARD, { replace: true });
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Failed to create account. Please check the details.'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
+    applySchoolTheme('#0F294A', '#D97706');
+  }, []);
 
   const handleSchoolSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,8 +94,8 @@ export const SignUpPage: React.FC = () => {
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
           <img
-            src={schoolPreview.logoUrl || '/default-school-logo.svg'}
-            alt={schoolPreview.name}
+            src="/default-school-logo.svg"
+            alt={UI_STRINGS.en.appName}
             style={{ width: 42, height: 42, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
           />
           <div style={{ minWidth: 0 }}>
@@ -173,35 +110,18 @@ export const SignUpPage: React.FC = () => {
                 textOverflow: 'ellipsis',
               }}
             >
-              {signupType === 'MEMBER' ? schoolPreview.name : (schoolName || 'Register New School')}
+              {signupType === 'SCHOOL' ? (schoolName || 'Register New School') : 'Parent & Teacher Account Policy'}
             </h1>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Create your account to get started
+              {signupType === 'SCHOOL'
+                ? 'Onboard your school as Principal / School Administrator'
+                : 'Usernames and PINs for Parents and Teachers are issued exclusively by School Admin'}
             </div>
           </div>
         </div>
 
         {/* Tab switch */}
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          <button
-            type="button"
-            className={`btn ${signupType === 'MEMBER' ? 'btn-primary' : 'btn-outline'}`}
-            style={{
-              flex: 1,
-              padding: '6px 12px',
-              fontSize: '0.84rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-            }}
-            onClick={() => {
-              setSignupType('MEMBER');
-              setError(null);
-            }}
-          >
-            <Users size={15} /> Join School (Member)
-          </button>
           <button
             type="button"
             className={`btn ${signupType === 'SCHOOL' ? 'btn-primary' : 'btn-outline'}`}
@@ -219,7 +139,26 @@ export const SignUpPage: React.FC = () => {
               setError(null);
             }}
           >
-            <Building2 size={15} /> Register School
+            <Building2 size={15} /> Register School (Admin)
+          </button>
+          <button
+            type="button"
+            className={`btn ${signupType === 'INFO' ? 'btn-primary' : 'btn-outline'}`}
+            style={{
+              flex: 1,
+              padding: '6px 12px',
+              fontSize: '0.84rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+            }}
+            onClick={() => {
+              setSignupType('INFO');
+              setError(null);
+            }}
+          >
+            <Lock size={15} /> Parent / Teacher Login Info
           </button>
         </div>
 
@@ -240,139 +179,29 @@ export const SignUpPage: React.FC = () => {
         )}
 
         {/* Form Content */}
-        {signupType === 'MEMBER' ? (
-          <form onSubmit={handleMemberSubmit}>
-            <div className="signup-grid">
-              {/* Row 1 - Left: School Code */}
-              <div className="signup-field">
-                <label className="signup-label">
-                  <span>School Code <span style={{ color: 'var(--danger-text)' }}>*</span></span>
-                </label>
-                <input
-                  className="signup-input"
-                  value={schoolCode}
-                  onChange={(e) => setSchoolCode(e.target.value.toUpperCase())}
-                  placeholder="e.g. DEMO01"
-                  required
-                />
-              </div>
-
-              {/* Row 1 - Right: Role Pills */}
-              <div className="signup-field">
-                <label className="signup-label">
-                  <span>Registering As <span style={{ color: 'var(--danger-text)' }}>*</span></span>
-                </label>
-                <div style={{ display: 'flex', gap: 6, height: 36 }}>
-                  {[
-                    { code: 'PARENT' as RoleCode, label: 'Parent', icon: Users },
-                    { code: 'TEACHER' as RoleCode, label: 'Teacher', icon: UserCheck },
-                  ].map(({ code, label, icon: Icon }) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setRoleCode(code)}
-                      style={{
-                        flex: 1,
-                        padding: '4px 6px',
-                        fontSize: '0.78rem',
-                        borderRadius: 'var(--radius-sm)',
-                        border: roleCode === code ? '2px solid var(--brand-accent)' : '1px solid var(--border-color)',
-                        background: roleCode === code ? 'rgba(217, 119, 6, 0.08)' : 'transparent',
-                        color: roleCode === code ? 'var(--brand-accent)' : 'var(--text-primary)',
-                        fontWeight: roleCode === code ? 600 : 400,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 4,
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      <Icon size={14} />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Row 2 - Left: Full Name */}
-              <div className="signup-field">
-                <label className="signup-label">
-                  <span>Full Name <span style={{ color: 'var(--danger-text)' }}>*</span></span>
-                </label>
-                <input
-                  className="signup-input"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Enter your full name"
-                  required
-                />
-              </div>
-
-              {/* Row 2 - Right: Mobile Number */}
-              <div className="signup-field">
-                <label className="signup-label">
-                  <span>Mobile Number <span style={{ color: 'var(--danger-text)' }}>*</span></span>
-                </label>
-                <input
-                  className="signup-input"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="10-digit mobile number"
-                  required
-                />
-              </div>
-
-              {/* Row 3 - Left: Email */}
-              <div className="signup-field">
-                <label className="signup-label">
-                  <span>Email (Optional)</span>
-                </label>
-                <input
-                  className="signup-input"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                />
-              </div>
-
-              {/* Row 3 - Right: PIN & Confirm PIN */}
-              <div className="signup-field">
-                <label className="signup-label">
-                  <span>PIN / Password (Min 4) <span style={{ color: 'var(--danger-text)' }}>*</span></span>
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <PasswordInput
-                    className="signup-input"
-                    iconSize={15}
-                    value={pinOrPassword}
-                    onChange={(e) => setPinOrPassword(e.target.value)}
-                    placeholder="PIN / Password"
-                    required
-                  />
-                  <PasswordInput
-                    className="signup-input"
-                    iconSize={15}
-                    value={confirmPin}
-                    onChange={(e) => setConfirmPin(e.target.value)}
-                    placeholder="Confirm PIN"
-                    required
-                  />
-                </div>
-              </div>
-            </div>
-
-            <Button
-              type="submit"
-              variant="accent"
-              style={{ width: '100%', marginTop: 12, padding: '8px 16px', fontSize: '0.88rem' }}
-              disabled={submitting}
-            >
-              <UserPlus size={16} />
-              {submitting ? 'Creating account...' : 'Create Account & Sign In'}
+        {signupType === 'INFO' ? (
+          <div
+            style={{
+              padding: '18px 16px',
+              borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--border-color)',
+              background: 'var(--bg-muted)',
+              textAlign: 'center',
+            }}
+          >
+            <Lock size={28} color="var(--brand-accent)" style={{ marginBottom: 8 }} />
+            <h3 style={{ margin: '0 0 8px', fontSize: '1rem', color: 'var(--brand-primary)' }}>
+              Admin-Managed Parent & Teacher Accounts
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              Self-registration for Parents and Teachers is disabled. Only your School Principal / School Admin can
+              create your username and PIN. Please contact your school office to get your registered mobile number and
+              PIN, then sign in below.
+            </p>
+            <Button type="button" variant="accent" onClick={() => navigate(ROUTES.LOGIN)}>
+              Go to Sign In
             </Button>
-          </form>
+          </div>
         ) : (
           <form onSubmit={handleSchoolSubmit}>
             <div className="signup-grid">

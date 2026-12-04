@@ -147,22 +147,10 @@ export class StaffService {
       throw new ForbiddenException('Cannot modify Platform Super Admin.');
     }
 
-    if (user.role === RoleCode.VICE_PRINCIPAL) {
-      if (targetRole !== RoleCode.TEACHER || !target.isTeacher) {
-        throw new ForbiddenException('Vice Principal cannot modify Principal, Vice Principal, or Secretary Staff accounts.');
-      }
-      const assignedClasses: Array<{ name: string; displayOrder?: number }> = [
-        ...(target.staffAssignments ?? []).map((a: any) => a.section?.schoolClass).filter(Boolean),
-        ...(target.classTeacherSections ?? []).map((sec: any) => sec.schoolClass).filter(Boolean),
-      ];
-      const hasSeniorClasses = assignedClasses.some((c) => !isVicePrincipalAllowedClass(c));
-      if (hasSeniorClasses) {
-        throw new ForbiddenException(
-          'Vice Principal cannot modify teachers assigned to Classes 9 to 12.',
-        );
-      }
-    } else if (!isFullSchoolAdmin(user)) {
-      throw new ForbiddenException('You do not have permission to manage staff accounts.');
+    if (!isFullSchoolAdmin(user)) {
+      throw new ForbiddenException(
+        'Only Principal / School Admin is allowed to create or modify Teacher and Staff accounts and PINs.',
+      );
     }
   }
 
@@ -321,8 +309,10 @@ export class StaffService {
       throw new BadRequestException(`Invalid role "${targetRoleCode}" for staff creation.`);
     }
 
-    if (user.role === RoleCode.VICE_PRINCIPAL && targetRoleCode !== RoleCode.TEACHER) {
-      throw new ForbiddenException('Vice Principal can only create Teacher accounts.');
+    if (!isFullSchoolAdmin(user)) {
+      throw new ForbiddenException(
+        'Only Principal / School Admin is allowed to create Teacher and Staff accounts and PINs.',
+      );
     }
 
     if (targetRoleCode === RoleCode.PRINCIPAL && user.role !== RoleCode.SUPER_ADMIN) {

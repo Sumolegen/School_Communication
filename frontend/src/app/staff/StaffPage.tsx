@@ -38,8 +38,7 @@ export const StaffPage: React.FC = () => {
   const isVicePrincipal = user?.role === 'VICE_PRINCIPAL';
   const canManageHierarchy = isPrincipal && hasPermission('STAFF_HIERARCHY_MANAGE');
   const canCreateOrEditTeachers =
-    (isPrincipal && (hasPermission('STAFF_MANAGE') || hasPermission('TEACHER_MANAGE'))) ||
-    (isVicePrincipal && hasPermission('TEACHER_MANAGE'));
+    isPrincipal && (hasPermission('STAFF_MANAGE') || hasPermission('TEACHER_MANAGE'));
   const canAssignTeachers = (isPrincipal || isVicePrincipal) && hasPermission('STAFF_ASSIGN');
   const showHierarchyView = isPrincipal || isVicePrincipal || user?.role === 'SECRETARY';
   const showPrivateColumns = isPrincipal || isVicePrincipal || user?.role === 'SECRETARY';

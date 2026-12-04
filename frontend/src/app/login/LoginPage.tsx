@@ -278,14 +278,14 @@ export const LoginPage: React.FC = () => {
             fontSize: '0.86rem',
           }}
         >
-          <span style={{ color: 'var(--text-secondary)' }}>Don't have an account?</span>
+          <span style={{ color: 'var(--text-secondary)' }}>Registering a new school?</span>
           <button
             type="button"
             className="btn btn-outline"
             style={{ padding: '6px 14px', fontSize: '0.84rem' }}
             onClick={() => navigate(ROUTES.SIGNUP)}
           >
-            Sign Up
+            Register School
           </button>
         </div>
 
@@ -300,7 +300,7 @@ export const LoginPage: React.FC = () => {
           }}
         >
           <ShieldCheck size={15} color="var(--brand-accent)" />
-          <span>School Admins, Teachers, Parents and Students can sign in or register.</span>
+          <span>Parent & Teacher usernames and PINs are created only by your School Admin.</span>
         </div>
       </div>
     </div>

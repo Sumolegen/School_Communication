@@ -42,8 +42,6 @@ export class ParentsController {
     RoleCode.SUPER_ADMIN,
     RoleCode.PRINCIPAL,
     RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
   )
   @RequirePermissions('PARENT_MANAGE')
   @Post()

@@ -206,7 +206,7 @@ export const StudentsPage: React.FC = () => {
     const trimmedParentName = parentFullName.trim();
     const trimmedPhone = guardianPhone.trim();
 
-    if (!trimmedParentName || !trimmedPhone) {
+    if (isPrincipal && (!trimmedParentName || !trimmedPhone)) {
       showToast('error', 'Please enter both Parent Full Name and Parent Mobile Number.');
       return;
     }
@@ -221,9 +221,9 @@ export const StudentsPage: React.FC = () => {
         gender: gender || undefined,
         bloodGroup: bloodGroup || undefined,
         address: address || undefined,
-        guardianPhone: trimmedPhone,
-        parentFullName: trimmedParentName,
-        parentRelationship,
+        ...(trimmedPhone ? { guardianPhone: trimmedPhone } : {}),
+        ...(isPrincipal && trimmedParentName ? { parentFullName: trimmedParentName } : {}),
+        ...(trimmedPhone ? { parentRelationship } : {}),
       });
       if (created.generatedParentCredentials) {
         setGeneratedParentCreds(created.generatedParentCredentials);
@@ -271,7 +271,7 @@ export const StudentsPage: React.FC = () => {
         ...(trimmedParentPhone ? { guardianPhone: trimmedParentPhone } : {}),
       });
 
-      if (trimmedParentName && trimmedParentPhone) {
+      if (trimmedParentName && trimmedParentPhone && (isPrincipal || registeredParents.some((p) => p.phone === trimmedParentPhone))) {
         await studentsService.linkParent(editingStudent.id, {
           parentFullName: trimmedParentName,
           parentPhone: trimmedParentPhone,
@@ -629,7 +629,14 @@ export const StudentsPage: React.FC = () => {
             <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} />
           </FormField>
           {registeredParents.length > 0 && (
-            <FormField label="Quick Pick Existing Parent (optional)" hint="Link a sibling to an existing parent account">
+            <FormField
+              label="Quick Pick Existing Registered Parent (optional)"
+              hint={
+                isPrincipal
+                  ? 'Link a sibling to an existing parent account'
+                  : 'Only Principal / School Admin can create Parent logins and PINs. Pick an Admin-created parent account below.'
+              }
+            >
               <select
                 className="select"
                 value=""
@@ -651,11 +658,23 @@ export const StudentsPage: React.FC = () => {
             </FormField>
           )}
           <div className="grid-3">
-            <FormField label="Parent Full Name" required>
-              <input className="input" value={parentFullName} onChange={(e) => setParentFullName(e.target.value)} required />
+            <FormField label={isPrincipal ? 'Parent Full Name' : 'Parent Full Name (Admin-created)'} required={isPrincipal}>
+              <input
+                className="input"
+                value={parentFullName}
+                onChange={(e) => setParentFullName(e.target.value)}
+                required={isPrincipal}
+                disabled={!isPrincipal}
+                placeholder={!isPrincipal ? 'Pick registered parent above' : ''}
+              />
             </FormField>
-            <FormField label="Parent Mobile Number" required>
-              <input className="input" value={guardianPhone} onChange={(e) => setGuardianPhone(e.target.value)} required />
+            <FormField label={isPrincipal ? 'Parent Mobile Number' : 'Guardian Contact Number (optional)'} required={isPrincipal}>
+              <input
+                className="input"
+                value={guardianPhone}
+                onChange={(e) => setGuardianPhone(e.target.value)}
+                required={isPrincipal}
+              />
             </FormField>
             <FormField label="Relationship">
               <select
@@ -753,11 +772,21 @@ export const StudentsPage: React.FC = () => {
             </FormField>
           )}
           <div className="grid-3">
-            <FormField label="Parent Full Name">
-              <input className="input" value={editParentName} onChange={(e) => setEditParentName(e.target.value)} />
+            <FormField label={isPrincipal ? 'Parent Full Name' : 'Linked Parent Name (Admin-only)'}>
+              <input
+                className="input"
+                value={editParentName}
+                onChange={(e) => setEditParentName(e.target.value)}
+                disabled={!isPrincipal}
+              />
             </FormField>
-            <FormField label="Parent Mobile Number">
-              <input className="input" value={editParentPhone} onChange={(e) => setEditParentPhone(e.target.value)} />
+            <FormField label={isPrincipal ? 'Parent Mobile Number' : 'Guardian Contact Number'}>
+              <input
+                className="input"
+                value={editParentPhone}
+                onChange={(e) => setEditParentPhone(e.target.value)}
+                disabled={!isPrincipal}
+              />
             </FormField>
             <FormField label="Relationship">
               <select

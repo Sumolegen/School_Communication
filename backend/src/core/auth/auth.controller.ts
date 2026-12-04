@@ -20,7 +20,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
-  @ApiOperation({ summary: 'Register a new user (Teacher, Parent, Student) for a school' })
+  @ApiOperation({ summary: 'Disabled for Parent/Teacher self-signup; School Admin creates accounts' })
   @Post('signup')
   signup(@Body() dto: RegisterUserDto) {
     return this.authService.registerUser(dto);

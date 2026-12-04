@@ -200,6 +200,11 @@ export class ParentsService {
   }
 
   async create(dto: CreateParentDto, user: AuthUser) {
+    if (!isFullSchoolAdmin(user)) {
+      throw new ForbiddenException(
+        'Only Principal / School Admin is allowed to create Parent user names and PINs.',
+      );
+    }
     const schoolId = resolveEffectiveSchoolId(user);
     const cleanPhone = dto.phone.replace(/[\s\-+]/g, '');
 
@@ -322,6 +327,18 @@ export class ParentsService {
   }
 
   async update(id: string, dto: UpdateParentDto, user: AuthUser) {
+    if (
+      !isFullSchoolAdmin(user) &&
+      (dto.fullName !== undefined ||
+        dto.phone !== undefined ||
+        dto.email !== undefined ||
+        dto.newPinOrPassword !== undefined ||
+        dto.isActive !== undefined)
+    ) {
+      throw new ForbiddenException(
+        'Only Principal / School Admin is allowed to edit Parent user name, mobile login, PIN, or account status.',
+      );
+    }
     const schoolId = resolveEffectiveSchoolId(user);
     const existing = await this.prisma.user.findFirst({
       where: { id, schoolId, role: { code: RoleCode.PARENT } },
