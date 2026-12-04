@@ -11,21 +11,19 @@ import { PageHeader } from '@/components/navigation/PageHeader';
 import { useAuth, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { communicationService } from '@/services/communication.service';
+import { staffService } from '@/services/staff.service';
 import { studentsService } from '@/services/students.service';
-import { ClassSection, ClassUpdateItem } from '@/types';
+import { ClassSection, ClassUpdateItem, StaffAssignment } from '@/types';
 import { formatDateTime } from '@/utils';
 
 export const ClassUpdatesPage: React.FC = () => {
   const { user, activeStudent } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
-  const canPublish = hasPermission('CLASS_UPDATE_PUBLISH');
-
-  const canModifyUpdate = (u: ClassUpdateItem) =>
-    canPublish && (user?.role !== 'TEACHER' || u.teacher?.user.id === user.id);
 
   const [items, setItems] = useState<ClassUpdateItem[]>([]);
   const [sections, setSections] = useState<ClassSection[]>([]);
+  const [myAssignments, setMyAssignments] = useState<StaffAssignment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,23 +33,68 @@ export const ClassUpdatesPage: React.FC = () => {
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
 
+  const isTeacher = user?.role === 'TEACHER';
+  const classTeacherAssignmentSectionIds = new Set(
+    myAssignments.filter((a) => a.isClassTeacher).map((a) => a.section?.id ?? a.sectionId),
+  );
+
+  const isAssignedClassTeacherForSection = (sec: ClassSection): boolean => {
+    if (!isTeacher) return true;
+    if (sec.classTeacherId) {
+      return sec.classTeacherId === user?.staffId || sec.classTeacher?.user?.id === user?.id;
+    }
+    return classTeacherAssignmentSectionIds.has(sec.id);
+  };
+
+  const writableSections = isTeacher
+    ? sections.filter((sec) => isAssignedClassTeacherForSection(sec))
+    : sections;
+
+  const canPublish =
+    hasPermission('CLASS_UPDATE_PUBLISH') &&
+    user?.role !== 'SECRETARY' &&
+    user?.role !== 'PARENT' &&
+    user?.role !== 'STUDENT' &&
+    (!isTeacher || writableSections.length > 0);
+
+  const canModifyUpdate = (u: ClassUpdateItem) => {
+    if (!canPublish) return false;
+    if (!isTeacher) return true;
+    const targetSection = sections.find((s) => s.id === (u.section?.id ?? u.sectionId));
+    return (
+      u.teacher?.user.id === user?.id &&
+      Boolean(targetSection && isAssignedClassTeacherForSection(targetSection))
+    );
+  };
+
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [res, secRes] = await Promise.all([
+      const [res, secRes, assignRes] = await Promise.all([
         communicationService.listClassUpdates({ studentId: activeStudent?.id }),
         studentsService.listSections().catch(() => []),
+        user?.role === 'TEACHER' ? staffService.getMyAssignments().catch(() => []) : Promise.resolve([]),
       ]);
       setItems(res.items);
       setSections(secRes);
-      if (!sectionId && secRes[0]) setSectionId(secRes[0].id);
+      setMyAssignments(assignRes);
+      const initialWritable =
+        user?.role === 'TEACHER'
+          ? secRes.filter((sec) => {
+              if (sec.classTeacherId) {
+                return sec.classTeacherId === user.staffId || sec.classTeacher?.user?.id === user.id;
+              }
+              return assignRes.some((a) => a.isClassTeacher && (a.section?.id ?? a.sectionId) === sec.id);
+            })
+          : secRes;
+      if (!sectionId && initialWritable[0]) setSectionId(initialWritable[0].id);
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [activeStudent?.id]);
+  }, [activeStudent?.id, user?.id, user?.role, user?.staffId]);
 
   useEffect(() => {
     void loadData();
@@ -59,7 +102,7 @@ export const ClassUpdatesPage: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingUpdate(null);
-    setSectionId(sections[0]?.id ?? '');
+    setSectionId(writableSections[0]?.id ?? '');
     setTitle('');
     setContent('');
     setModalOpen(true);
@@ -67,7 +110,7 @@ export const ClassUpdatesPage: React.FC = () => {
 
   const openEditModal = (u: ClassUpdateItem) => {
     setEditingUpdate(u);
-    setSectionId(u.section?.id ?? u.sectionId ?? sections[0]?.id ?? '');
+    setSectionId(u.section?.id ?? u.sectionId ?? writableSections[0]?.id ?? '');
     setTitle(u.title);
     setContent(u.content);
     setModalOpen(true);
@@ -183,7 +226,7 @@ export const ClassUpdatesPage: React.FC = () => {
         <form onSubmit={handlePublish}>
           <FormField label="Class & Section" required>
             <select className="select" value={sectionId} onChange={(e) => setSectionId(e.target.value)} required>
-              {sections.map((sec) => (
+              {writableSections.map((sec) => (
                 <option key={sec.id} value={sec.id}>
                   {sec.schoolClass?.name} - {sec.name}
                 </option>

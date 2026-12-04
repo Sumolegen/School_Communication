@@ -63,8 +63,47 @@ export class ClassUpdatesService {
     return buildPaginatedResult(items, total, page, limit);
   }
 
+  private async assertAssignedClassTeacher(sectionId: string, user: AuthUser): Promise<void> {
+    if (user.role !== RoleCode.TEACHER) {
+      return;
+    }
+    if (!user.staffId) {
+      throw new ForbiddenException('Only an assigned Class Teacher is allowed to send class updates.');
+    }
+
+    const section = await this.prisma.section.findUnique({
+      where: { id: sectionId },
+      select: { classTeacherId: true },
+    });
+
+    if (section?.classTeacherId) {
+      if (section.classTeacherId !== user.staffId) {
+        throw new ForbiddenException(
+          'Only the assigned Class Teacher for this class section is allowed to send class updates.',
+        );
+      }
+      return;
+    }
+
+    const classTeacherAssignment = await this.prisma.staffAssignment.findFirst({
+      where: {
+        staffId: user.staffId,
+        sectionId,
+        isClassTeacher: true,
+      },
+      select: { id: true },
+    });
+
+    if (!classTeacherAssignment) {
+      throw new ForbiddenException(
+        'Only the assigned Class Teacher for this class section is allowed to send class updates.',
+      );
+    }
+  }
+
   async create(dto: CreateClassUpdateDto, user: AuthUser) {
     const section = await assertSectionAccess(this.prisma, user, dto.sectionId);
+    await this.assertAssignedClassTeacher(section.id, user);
 
     let teacherId = user.staffId;
     if (!teacherId) {
@@ -119,6 +158,7 @@ export class ClassUpdatesService {
 
     const nextSectionId = dto.sectionId ?? existing.sectionId;
     const section = await assertSectionAccess(this.prisma, user, nextSectionId);
+    await this.assertAssignedClassTeacher(section.id, user);
 
     return this.prisma.classUpdate.update({
       where: { id },
@@ -143,6 +183,7 @@ export class ClassUpdatesService {
     if (user.role === RoleCode.TEACHER && existing.teacherId !== user.staffId) {
       throw new ForbiddenException('Teachers may only delete class updates they created.');
     }
+    await this.assertAssignedClassTeacher(existing.sectionId, user);
     await this.prisma.classUpdate.delete({ where: { id } });
     return { deleted: true, id };
   }
