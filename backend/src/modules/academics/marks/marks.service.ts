@@ -17,7 +17,7 @@ export class MarksService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notificationsService: CoreNotificationsService,
-  ) {}
+  ) { }
 
   async listMarks(
     user: AuthUser,
@@ -218,13 +218,13 @@ export class MarksService {
           const foundTerm = entry.examTermId
             ? await tx.examTerm.findFirst({ where: { id: entry.examTermId, schoolId } })
             : await tx.examTerm.findFirst({
-                where: {
-                  schoolId,
-                  academicYearId: student.academicYearId,
-                  termType: entry.termType,
-                  name: cleanTermName,
-                },
-              });
+              where: {
+                schoolId,
+                academicYearId: student.academicYearId,
+                termType: entry.termType,
+                name: cleanTermName,
+              },
+            });
 
           if (foundTerm) {
             examTerm = { id: foundTerm.id, name: foundTerm.name, startDate: foundTerm.startDate };
