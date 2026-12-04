@@ -47,13 +47,26 @@ export const NotificationsProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [auth?.isAuthenticated, refreshUnreadCount]);
 
   const markRead = useCallback(async (id: string) => {
-    await notificationsService.markRead(id);
-    await refreshUnreadCount();
+    setRecentNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      await notificationsService.markRead(id);
+    } catch (error) {
+      setUnreadCount((prev) => prev + 1);
+      void refreshUnreadCount();
+      throw error;
+    }
   }, [refreshUnreadCount]);
 
   const markAllRead = useCallback(async () => {
-    await notificationsService.markAllRead();
-    await refreshUnreadCount();
+    setRecentNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+    try {
+      await notificationsService.markAllRead();
+    } catch (error) {
+      void refreshUnreadCount();
+      throw error;
+    }
   }, [refreshUnreadCount]);
 
   const dismissToast = useCallback((id: string) => {

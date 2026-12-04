@@ -42,20 +42,26 @@ export const NotificationsPage: React.FC = () => {
   }, [loadFeed]);
 
   const handleMarkOne = async (id: string) => {
+    const target = items.find((n) => n.id === id);
+    if (!target || target.isRead) return;
+
+    setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     try {
       await markRead(id);
-      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
     } catch (err) {
+      setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: false } : n)));
       showToast('error', getApiErrorMessage(err));
     }
   };
 
   const handleMarkAll = async () => {
+    const previousItems = items;
+    setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
     try {
       await markAllRead();
-      setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
       showToast('success', 'All notifications marked as read.');
     } catch (err) {
+      setItems(previousItems);
       showToast('error', getApiErrorMessage(err));
     }
   };

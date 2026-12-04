@@ -50,15 +50,14 @@ export class CommunicationNotificationsService {
   }
 
   async markRead(id: string, user: AuthUser) {
-    const existing = await this.prisma.notification.findFirst({
+    const now = new Date();
+    const result = await this.prisma.notification.updateMany({
       where: { id, recipientUserId: user.userId },
+      data: { isRead: true, readAt: now },
     });
-    if (!existing) throw new NotFoundException('Notification not found.');
+    if (result.count === 0) throw new NotFoundException('Notification not found.');
 
-    return this.prisma.notification.update({
-      where: { id },
-      data: { isRead: true, readAt: new Date() },
-    });
+    return { id, isRead: true, readAt: now };
   }
 
   async markAllRead(user: AuthUser) {
