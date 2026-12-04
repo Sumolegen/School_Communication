@@ -189,7 +189,10 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
             userId: 'user-meranda',
             isTeacher: true,
             user: { role: { code: RoleCode.TEACHER } },
-            staffAssignments: [{ sectionId: 'sec-3b' }],
+            staffAssignments: [
+              { id: 'm1', sectionId: 'sec-3b' },
+              { id: 'm2', sectionId: 'sec-5a' },
+            ],
             classTeacherSections: [],
             secretaryClassAssignments: [],
           },
@@ -221,5 +224,64 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
 
     const result = await service.findAll({}, teacherUser);
     expect(result.items.map((item) => item.id)).toEqual(['staff-anu', 'staff-meranda']);
+    expect(result.items[1].staffAssignments.map((a: { id: string }) => a.id)).toEqual(['m1']);
+  });
+
+  it('StaffService.findAll scopes PARENT directory to active child section teachers and assignments', async () => {
+    const prismaMock = {
+      studentProfile: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'stu-aarav',
+          schoolId: 'school-a',
+          sectionId: 'sec-5a',
+          academicYearId: 'ay-1',
+          fullName: 'Aarav Ramesh',
+          userId: null,
+          isActive: true,
+        }),
+      },
+      staffProfile: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'staff-anitha',
+            userId: 'user-anitha',
+            isTeacher: true,
+            user: { role: { code: RoleCode.TEACHER } },
+            staffAssignments: [
+              { id: 'a1', sectionId: 'sec-5a', subject: { name: 'Mathematics' } },
+              { id: 'a2', sectionId: 'sec-3b', subject: { name: 'English' } },
+            ],
+            classTeacherSections: [],
+            secretaryClassAssignments: [],
+          },
+          {
+            id: 'staff-anu',
+            userId: 'user-anu',
+            isTeacher: true,
+            user: { role: { code: RoleCode.TEACHER } },
+            staffAssignments: [{ id: 'a3', sectionId: 'sec-3b', subject: { name: 'Tamil' } }],
+            classTeacherSections: [{ id: 'sec-3b' }],
+            secretaryClassAssignments: [],
+          },
+        ]),
+      },
+    } as unknown as PrismaService;
+
+    const service = new StaffService(prismaMock, { log: jest.fn() } as unknown as AuditLogsService);
+    const parentUser: AuthUser = {
+      userId: 'user-parent',
+      schoolId: 'school-a',
+      role: RoleCode.PARENT,
+      permissions: [],
+      phone: '9940877778',
+      fullName: 'Ramesh',
+      staffId: null,
+      linkedStudentIds: ['stu-aarav'],
+      assignedSectionIds: [],
+    };
+
+    const result = await service.findAll({ studentId: 'stu-aarav' }, parentUser);
+    expect(result.items.map((item) => item.id)).toEqual(['staff-anitha']);
+    expect(result.items[0].staffAssignments.map((a: { id: string }) => a.id)).toEqual(['a1']);
   });
 });

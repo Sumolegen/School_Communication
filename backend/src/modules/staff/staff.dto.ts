@@ -113,6 +113,10 @@ export class StaffQueryDto {
   roleCode?: RoleCode;
 
   @IsOptional()
+  @IsUUID()
+  studentId?: string;
+
+  @IsOptional()
   @IsString()
   schoolId?: string;
 }

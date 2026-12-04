@@ -70,13 +70,27 @@ function dedupeGet<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
 export const staffService = {
   clearCache: clearStaffCache,
 
-  getCachedStaff: (params?: { search?: string; teachersOnly?: boolean; roleCode?: RoleCode; page?: number; limit?: number }) => {
-    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.roleCode ?? ''}:${params?.search ?? ''}`;
+  getCachedStaff: (params?: {
+    search?: string;
+    teachersOnly?: boolean;
+    roleCode?: RoleCode;
+    studentId?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.roleCode ?? ''}:${params?.studentId ?? ''}:${params?.search ?? ''}`;
     return readCachedStaff<PaginatedResponse<StaffMember>>(key);
   },
 
-  listStaff: (params?: { search?: string; teachersOnly?: boolean; roleCode?: RoleCode; page?: number; limit?: number }) => {
-    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.roleCode ?? ''}:${params?.search ?? ''}`;
+  listStaff: (params?: {
+    search?: string;
+    teachersOnly?: boolean;
+    roleCode?: RoleCode;
+    studentId?: string;
+    page?: number;
+    limit?: number;
+  }) => {
+    const key = `list:${params?.page ?? 1}:${params?.limit ?? ''}:${params?.teachersOnly ?? ''}:${params?.roleCode ?? ''}:${params?.studentId ?? ''}:${params?.search ?? ''}`;
     return dedupeGet(key, async () => {
       const { data } = await apiClient.get<PaginatedResponse<StaffMember>>('/staff', {
         params,

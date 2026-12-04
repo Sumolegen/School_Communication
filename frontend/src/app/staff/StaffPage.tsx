@@ -30,12 +30,14 @@ function isSecretaryAllowedClassName(name: string): boolean {
 }
 
 export const StaffPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, activeStudent } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
 
   const isPrincipal = isPrincipalOrAdmin(user?.role);
   const isVicePrincipal = user?.role === 'VICE_PRINCIPAL';
+  const isParentOrStudent = user?.role === 'PARENT' || user?.role === 'STUDENT';
+  const showSubjectOnly = user?.role === 'TEACHER' || isParentOrStudent;
   const canManageHierarchy = isPrincipal && hasPermission('STAFF_HIERARCHY_MANAGE');
   const canCreateOrEditTeachers =
     isPrincipal && (hasPermission('STAFF_MANAGE') || hasPermission('TEACHER_MANAGE'));
@@ -43,7 +45,8 @@ export const StaffPage: React.FC = () => {
   const showHierarchyView = isPrincipal || isVicePrincipal || user?.role === 'SECRETARY';
   const showPrivateColumns = isPrincipal || isVicePrincipal || user?.role === 'SECRETARY';
 
-  const initialStaffCache = staffService.getCachedStaff();
+  const initialQueryParams = isParentOrStudent && activeStudent?.id ? { studentId: activeStudent.id } : undefined;
+  const initialStaffCache = staffService.getCachedStaff(initialQueryParams);
   const initialActiveStaff = (initialStaffCache?.items ?? []).filter(
     (s) => s.isActive !== false && s.user?.isActive !== false,
   );
@@ -112,7 +115,12 @@ export const StaffPage: React.FC = () => {
 
   const loadData = useCallback(
     async (forceRefresh = false) => {
-      const cached = forceRefresh ? null : staffService.getCachedStaff();
+      const listParams = {
+        ...(roleFilter ? { roleCode: roleFilter as RoleCode } : {}),
+        ...(isParentOrStudent && activeStudent?.id ? { studentId: activeStudent.id } : {}),
+      };
+      const queryParams = Object.keys(listParams).length > 0 ? listParams : undefined;
+      const cached = forceRefresh ? null : staffService.getCachedStaff(queryParams);
       if (cached) {
         const cachedActive = cached.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
         setStaffList(cachedActive);
@@ -123,7 +131,7 @@ export const StaffPage: React.FC = () => {
       setError(null);
       try {
         const [staffRes, hierarchyRes] = await Promise.all([
-          staffService.listStaff(roleFilter ? { roleCode: roleFilter as RoleCode } : undefined),
+          staffService.listStaff(queryParams),
           showHierarchyView ? staffService.getHierarchy().catch(() => null) : Promise.resolve(null),
         ]);
         const activeItems = staffRes.items.filter((s) => s.isActive !== false && s.user?.isActive !== false);
@@ -142,7 +150,7 @@ export const StaffPage: React.FC = () => {
         setLoading(false);
       }
     },
-    [loadAssignMetadataLazy, roleFilter, showHierarchyView],
+    [activeStudent?.id, isParentOrStudent, loadAssignMetadataLazy, roleFilter, showHierarchyView],
   );
 
   useEffect(() => {
@@ -301,7 +309,13 @@ export const StaffPage: React.FC = () => {
         subtitle={
           user?.role === 'TEACHER'
             ? 'Teachers handling your assigned class & section'
-            : 'School organizational structure, Vice Principal, Secretary Staff class allocations, and multi-class teacher assignments'
+            : user?.role === 'PARENT'
+              ? activeStudent
+                ? `Subject teachers for ${activeStudent.fullName} (${activeStudent.section?.schoolClass?.name ?? ''} - ${activeStudent.section?.name ?? ''})`
+                : "Your child's subject teachers"
+              : user?.role === 'STUDENT'
+                ? 'Subject teachers for your class & section'
+                : 'School organizational structure, Vice Principal, Secretary Staff class allocations, and multi-class teacher assignments'
         }
         actions={
           <>
@@ -512,7 +526,7 @@ export const StaffPage: React.FC = () => {
             { key: 'desig', header: 'Designation', render: (s) => s.designation },
             {
               key: 'assignments',
-              header: 'Assigned Classes & Subjects',
+              header: showSubjectOnly ? 'Assigned Subjects' : 'Assigned Classes & Subjects',
               render: (s) => {
                 const rc = s.roleCode ?? s.user?.role?.code;
                 if (rc === 'SECRETARY') {
@@ -535,6 +549,29 @@ export const StaffPage: React.FC = () => {
                 }
                 const list = s.staffAssignments ?? [];
                 if (list.length === 0) return '—';
+                if (showSubjectOnly) {
+                  const scopedList =
+                    isParentOrStudent && activeStudent?.sectionId
+                      ? list.filter((a) => !a.sectionId || a.sectionId === activeStudent.sectionId)
+                      : list;
+                  const seen = new Set<string>();
+                  const uniqueSubjects = scopedList.filter((a) => {
+                    const label = a.subject?.name ?? (a.isClassTeacher ? 'Class Teacher' : '');
+                    if (!label || seen.has(label)) return false;
+                    seen.add(label);
+                    return true;
+                  });
+                  if (uniqueSubjects.length === 0) return '—';
+                  return (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {uniqueSubjects.map((a) => (
+                        <Badge key={a.id} variant={a.isClassTeacher ? 'accent' : 'primary'}>
+                          {a.subject?.name ?? 'Class Teacher'}
+                        </Badge>
+                      ))}
+                    </div>
+                  );
+                }
                 return (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {list.map((a) => (

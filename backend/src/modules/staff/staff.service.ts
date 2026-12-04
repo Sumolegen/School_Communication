@@ -11,8 +11,10 @@ import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
+  assertStudentAccess,
   buildPaginatedResult,
   generateTemporaryPin,
+  getStudentOrParentSectionIds,
   hashSecret,
   isFullSchoolAdmin,
   isSecretaryAllowedClass,
@@ -81,7 +83,28 @@ export class StaffService {
     };
   }
 
-  private isStaffVisibleToCaller(staff: any, user: AuthUser): boolean {
+  private async resolveParentOrStudentSectionIds(user: AuthUser, studentId?: string): Promise<string[]> {
+    if (studentId) {
+      const student = await assertStudentAccess(this.prisma, user, studentId);
+      return [student.sectionId];
+    }
+    return getStudentOrParentSectionIds(this.prisma, user);
+  }
+
+  private filterAssignmentsToSections(staff: any, sectionIds: string[]) {
+    const allowed = new Set(sectionIds);
+    return {
+      ...staff,
+      staffAssignments: (staff.staffAssignments ?? []).filter((a: any) =>
+        allowed.has(a.sectionId ?? a.section?.id),
+      ),
+      classTeacherSections: (staff.classTeacherSections ?? []).filter((sec: any) =>
+        allowed.has(sec.id),
+      ),
+    };
+  }
+
+  private isStaffVisibleToCaller(staff: any, user: AuthUser, parentOrStudentSectionIds?: string[]): boolean {
     if (isFullSchoolAdmin(user)) return true;
 
     const targetRole: RoleCode = staff.user?.role?.code ?? RoleCode.TEACHER;
@@ -136,8 +159,19 @@ export class StaffService {
       return staff.userId === user.userId || teacherSectionIds.some((sid) => allowedSectionIds.has(sid));
     }
 
-    // PARENT / STUDENT see active teaching faculty
-    return targetRole === RoleCode.TEACHER && staff.isTeacher === true;
+    // PARENT / STUDENT only see active teachers handling their (or their child's) class & section
+    if (targetRole !== RoleCode.TEACHER || staff.isTeacher !== true) {
+      return false;
+    }
+    const allowed = new Set(parentOrStudentSectionIds ?? []);
+    if (allowed.size === 0) {
+      return false;
+    }
+    const teacherSectionIds: string[] = [
+      ...(staff.staffAssignments ?? []).map((a: any) => a.sectionId ?? a.section?.id).filter(Boolean),
+      ...(staff.classTeacherSections ?? []).map((sec: any) => sec.id).filter(Boolean),
+    ];
+    return teacherSectionIds.some((sid) => allowed.has(sid));
   }
 
   private assertCanMutateTargetStaff(target: any, user: AuthUser) {
@@ -159,6 +193,9 @@ export class StaffService {
     const { page, limit, skip } = normalizePagination(query.page, query.limit ?? 50);
 
     const isParentOrStudent = user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT;
+    const parentOrStudentSectionIds = isParentOrStudent
+      ? await this.resolveParentOrStudentSectionIds(user, query.studentId)
+      : undefined;
     const trimmedSearch = query.search?.trim();
 
     const where: Prisma.StaffProfileWhereInput = {
@@ -185,9 +222,19 @@ export class StaffService {
       }),
     );
 
+    const scopedSectionIds = isParentOrStudent
+      ? parentOrStudentSectionIds
+      : user.role === RoleCode.TEACHER
+        ? user.assignedSectionIds
+        : undefined;
+
     const visible = allActive
-      .filter((s) => this.isStaffVisibleToCaller(s, user))
-      .map((s) => this.mapStaffRecord(s));
+      .filter((s) => this.isStaffVisibleToCaller(s, user, parentOrStudentSectionIds))
+      .map((s) =>
+        this.mapStaffRecord(
+          scopedSectionIds ? this.filterAssignmentsToSections(s, scopedSectionIds) : s,
+        ),
+      );
 
     const total = visible.length;
     const items = visible.slice(skip, skip + limit);
@@ -287,6 +334,9 @@ export class StaffService {
   async findOne(id: string, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
     const isParentOrStudent = user.role === RoleCode.PARENT || user.role === RoleCode.STUDENT;
+    const parentOrStudentSectionIds = isParentOrStudent
+      ? await this.resolveParentOrStudentSectionIds(user)
+      : undefined;
 
     const staff = await this.prisma.staffProfile.findFirst({
       where: { id, schoolId, isActive: true },
@@ -294,11 +344,19 @@ export class StaffService {
     });
     if (!staff) throw new NotFoundException('Staff profile not found.');
 
-    if (!this.isStaffVisibleToCaller(staff, user)) {
+    if (!this.isStaffVisibleToCaller(staff, user, parentOrStudentSectionIds)) {
       throw new ForbiddenException('You do not have access to view this staff profile.');
     }
 
-    return this.mapStaffRecord(staff);
+    const scopedSectionIds = isParentOrStudent
+      ? parentOrStudentSectionIds
+      : user.role === RoleCode.TEACHER
+        ? user.assignedSectionIds
+        : undefined;
+
+    return this.mapStaffRecord(
+      scopedSectionIds ? this.filterAssignmentsToSections(staff, scopedSectionIds) : staff,
+    );
   }
 
   async create(dto: CreateStaffDto, user: AuthUser, schoolIdParam?: string) {
