@@ -5,14 +5,10 @@ import {
   Bell,
   BookOpen,
   Building2,
-  Calendar,
   CheckSquare,
   FileText,
   GraduationCap,
-  Image,
-  Megaphone,
   ShieldCheck,
-  Sparkles,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -21,11 +17,10 @@ import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
-import { ModuleTile } from '@/components/cards/ModuleTile';
 import { StatCard } from '@/components/cards/StatCard';
 import { StatusPill } from '@/components/common/StatusPill';
 import { PageHeader } from '@/components/navigation/PageHeader';
-import { isPrincipalOrAdmin, ROLE_LABELS, ROUTES, UI_STRINGS } from '@/constants';
+import { isPrincipalOrAdmin, ROLE_LABELS, ROUTES } from '@/constants';
 import { useAuth } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { dashboardService } from '@/services/dashboard.service';
@@ -80,51 +75,6 @@ export const DashboardPage: React.FC = () => {
       </div>
     );
   }
-
-  const sixModuleTiles = (
-    <div style={{ marginTop: 20 }}>
-      <h2 style={{ margin: '0 0 12px', fontSize: '1.08rem', color: 'var(--brand-primary)' }}>Quick Access Modules</h2>
-      <div className="grid-2">
-        <ModuleTile
-          title={UI_STRINGS.en.announcements}
-          description="School-wide and class announcements"
-          to={ROUTES.ANNOUNCEMENTS}
-          icon={<Megaphone size={22} />}
-        />
-        <ModuleTile
-          title={UI_STRINGS.en.homework}
-          description="Daily assignments, PDFs & study links"
-          to={ROUTES.HOMEWORK}
-          icon={<BookOpen size={22} />}
-        />
-        <ModuleTile
-          title={UI_STRINGS.en.events}
-          description="School calendar, holidays, PTMs & exams"
-          to={ROUTES.EVENTS}
-          icon={<Calendar size={22} />}
-        />
-        <ModuleTile
-          title={UI_STRINGS.en.notifications}
-          description="Urgent alerts & read receipt history"
-          to={ROUTES.NOTIFICATIONS}
-          badge={data.unreadNotificationsCount ?? data.counts?.unreadNotificationsCount ?? 0}
-          icon={<Bell size={22} />}
-        />
-        <ModuleTile
-          title={UI_STRINGS.en.classUpdates}
-          description="Daily classroom notes & teacher reminders"
-          to={ROUTES.CLASS_UPDATES}
-          icon={<Sparkles size={22} />}
-        />
-        <ModuleTile
-          title={UI_STRINGS.en.photosCirculars}
-          description="Official circulars & event photo albums"
-          to={ROUTES.CIRCULARS}
-          icon={<Image size={22} />}
-        />
-      </div>
-    </div>
-  );
 
   // Principal & Vice Principal Administrative Dashboards
   if (isPrincipalOrAdmin(user.role) || user.role === 'VICE_PRINCIPAL') {
@@ -303,8 +253,6 @@ export const DashboardPage: React.FC = () => {
             </div>
           </div>
         )}
-
-        {sixModuleTiles}
 
         {/* Recent Audit Logs & Announcements/Events */}
         <div className="grid-2" style={{ marginTop: 20 }}>
@@ -501,7 +449,6 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {sixModuleTiles}
       </div>
     );
   }
@@ -531,8 +478,6 @@ export const DashboardPage: React.FC = () => {
             icon={<Bell size={20} />}
           />
         </div>
-
-        {sixModuleTiles}
 
         <div className="grid-2" style={{ marginTop: 20 }}>
           <div className="card">
@@ -624,8 +569,6 @@ export const DashboardPage: React.FC = () => {
           icon={<Bell size={20} />}
         />
       </div>
-
-      {sixModuleTiles}
 
       <div className="grid-2" style={{ marginTop: 20 }}>
         <div className="card">
