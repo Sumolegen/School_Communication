@@ -30,10 +30,14 @@ export class FilesController {
     @CurrentUser() user: AuthUser,
     @Res() res: Response,
   ) {
-    const { asset, filePath } = await this.filesService.getFileForDownload(id, user);
+    const { asset, filePath, buffer } = await this.filesService.getFileForDownload(id, user);
     res.setHeader('Content-Type', asset.mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(asset.originalName)}"`);
     res.setHeader('Cache-Control', 'private, max-age=3600');
-    fs.createReadStream(filePath).pipe(res);
+    if (buffer) {
+      res.send(buffer);
+      return;
+    }
+    fs.createReadStream(filePath!).pipe(res);
   }
 }

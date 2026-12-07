@@ -94,8 +94,12 @@ export class FilesService {
     const safeExt = path.extname(file.originalname).replace(/[^a-zA-Z0-9.]/g, '') || '.bin';
     const storageKey = `${schoolId}_${randomUUID()}${safeExt}`;
     const baseDir = this.getUploadBaseDir();
-    await fs.mkdir(baseDir, { recursive: true });
-    await fs.writeFile(path.join(baseDir, storageKey), file.buffer);
+    try {
+      await fs.mkdir(baseDir, { recursive: true });
+      await fs.writeFile(path.join(baseDir, storageKey), file.buffer);
+    } catch {
+      // Disk write is best-effort; payload is persisted to DB below
+    }
 
     const created = await this.prisma.fileAsset.create({
       data: {
@@ -175,9 +179,14 @@ export class FilesService {
         `;
         const content = rows[0]?.content;
         if (content && content.length > 0) {
-          await fs.mkdir(this.getUploadBaseDir(), { recursive: true });
-          await fs.writeFile(primaryPath, Buffer.from(content));
-          return { asset, filePath: primaryPath };
+          const buffer = Buffer.from(content);
+          try {
+            await fs.mkdir(this.getUploadBaseDir(), { recursive: true });
+            await fs.writeFile(primaryPath, buffer);
+          } catch {
+            // Serve directly from memory buffer even if local disk caching fails
+          }
+          return { asset, buffer };
         }
       } catch {
         // Fall through to NotFoundException below

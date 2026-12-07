@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Eye, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, Eye, FileText, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -406,8 +406,21 @@ export const CircularsPage: React.FC = () => {
       >
         {previewCircular && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-              {formatDate(previewCircular.circularDate)} • {previewCircular.file.originalName}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                {formatDate(previewCircular.circularDate)} • {previewCircular.file.originalName}
+              </div>
+              {previewUrl && (
+                <a
+                  href={previewUrl}
+                  download={previewCircular.file.originalName}
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Button size="sm" variant="outline" type="button">
+                    <Download size={14} /> Download
+                  </Button>
+                </a>
+              )}
             </div>
             {previewCircular.description && (
               <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-primary)', whiteSpace: 'pre-wrap' }}>
