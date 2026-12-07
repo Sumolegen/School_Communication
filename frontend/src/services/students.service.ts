@@ -55,6 +55,23 @@ function writeCachedStudentsData<T>(key: string, data: T): void {
   saveOfflineCache(scoped, data);
 }
 
+function clearStudentsCacheBySuffixes(suffixPrefixes: string[]): void {
+  for (const key of memoryStudentsCache.keys()) {
+    if (suffixPrefixes.some((p) => key.includes(`_${p}`))) {
+      memoryStudentsCache.delete(key);
+    }
+  }
+  Object.keys(localStorage).forEach((k) => {
+    if (k.startsWith('sc_cache_students_') && suffixPrefixes.some((p) => k.includes(`_${p}`))) {
+      localStorage.removeItem(k);
+    }
+  });
+}
+
+export function clearStudentsDataCache(): void {
+  clearStudentsCacheBySuffixes(['students:', 'student:', 'parents']);
+}
+
 export function clearStudentsCache(): void {
   memoryStudentsCache.clear();
   Object.keys(localStorage).forEach((k) => {
@@ -251,7 +268,7 @@ export const studentsService = {
     >('/students/profiles', payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
-    clearStudentsCache();
+    clearStudentsDataCache();
     return data;
   },
 
@@ -273,7 +290,7 @@ export const studentsService = {
     const { data } = await apiClient.patch<StudentRecord>(`/students/profiles/${id}`, payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
-    clearStudentsCache();
+    clearStudentsDataCache();
     return data;
   },
 
@@ -324,7 +341,7 @@ export const studentsService = {
     }>('/parents', payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
-    clearStudentsCache();
+    clearStudentsDataCache();
     return data;
   },
 
@@ -344,7 +361,7 @@ export const studentsService = {
     const { data } = await apiClient.patch<ParentAccountRecord>(`/parents/${id}`, payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
-    clearStudentsCache();
+    clearStudentsDataCache();
     return data;
   },
 
@@ -360,7 +377,7 @@ export const studentsService = {
     const { data } = await apiClient.post(`/students/profiles/${studentId}/parents`, payload, {
       timeout: STUDENT_REQUEST_TIMEOUT_MS,
     });
-    clearStudentsCache();
+    clearStudentsDataCache();
     return data;
   },
 };

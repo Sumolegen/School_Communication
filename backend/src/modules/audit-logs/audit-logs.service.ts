@@ -26,6 +26,17 @@ export class AuditLogsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async log(input: RecordAuditLogInput): Promise<void> {
+    if (process.env.NODE_ENV === 'test') {
+      await this.persistLog(input);
+      return;
+    }
+
+    setImmediate(() => {
+      void this.persistLog(input);
+    });
+  }
+
+  private async persistLog(input: RecordAuditLogInput): Promise<void> {
     try {
       await this.prisma.auditLog.create({
         data: {

@@ -13,16 +13,117 @@ const NOTIFICATIONS_GET_CACHE_TTL_MS = 20_000;
 interface CachedGetEntry {
   response: AxiosResponse;
   expiresAt: number;
+  path: string;
 }
 
 const getResponseCache = new Map<string, CachedGetEntry>();
-const inFlightGets = new Map<string, Promise<AxiosResponse>>();
+const inFlightGets = new Map<string, { path: string; promise: Promise<AxiosResponse> }>();
+const prefixInvalidatedSeq = new Map<string, number>();
 let cacheEpoch = 0;
+let mutationSeq = 0;
+
+function normalizeEndpointPath(url?: string): string {
+  if (!url) return '';
+  let path = url.replace(/^https?:\/\/[^/]+/i, '').split('?')[0].split('#')[0];
+  const basePath = APP_CONFIG.API_BASE_URL.replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '');
+  if (basePath && basePath !== '/' && path.startsWith(basePath)) {
+    path = path.slice(basePath.length);
+  }
+  if (!path.startsWith('/')) {
+    path = `/${path}`;
+  }
+  return path;
+}
+
+function matchesPrefix(path: string, prefix: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`) || (prefix.endsWith('-') && path.startsWith(prefix));
+}
+
+const MUTATION_INVALIDATION_RULES: Array<[string, string[] | null]> = [
+  ['/files', []],
+  ['/auth/refresh', []],
+  ['/auth', null],
+  ['/communication/notifications', ['/communication/notifications']],
+  ['/communication/alerts', ['/communication/alerts', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/communication/class-updates', ['/communication/class-updates', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/communication/leave', ['/communication/leave', '/attendance', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/announcements', ['/announcements', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/events', ['/events', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/circulars', ['/circulars', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/gallery', ['/gallery', '/communication/notifications', '/audit-logs']],
+  ['/messages', ['/messages', '/communication/notifications', '/dashboard']],
+  ['/homework', ['/homework', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/attendance', ['/attendance', '/analytics', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/marks', ['/marks', '/academics/marks', '/academics/exams', '/academics/report-', '/analytics', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/academics/marks', ['/marks', '/academics/marks', '/academics/exams', '/academics/report-', '/analytics', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/academics/exams', ['/academics/exams', '/academics/assessments', '/marks', '/academics/marks', '/academics/report-', '/analytics', '/dashboard', '/audit-logs']],
+  ['/academics/assessments', ['/academics/exams', '/academics/assessments', '/marks', '/academics/marks', '/academics/report-', '/analytics', '/dashboard', '/audit-logs']],
+  ['/academics/grades', ['/academics/grades', '/marks', '/academics/marks', '/academics/report-', '/analytics', '/audit-logs']],
+  ['/academics/subjects', ['/academics/subjects', '/academics/assessments', '/marks', '/academics/report-', '/timetable', '/staff', '/audit-logs']],
+  ['/academics/academic-updates', ['/academics/academic-updates', '/communication/notifications', '/dashboard', '/audit-logs']],
+  ['/academics', ['/academics', '/marks', '/analytics', '/dashboard', '/audit-logs']],
+  ['/students/classes', ['/students', '/academics', '/attendance', '/staff', '/parents', '/timetable', '/analytics', '/dashboard', '/audit-logs']],
+  ['/students/profiles', ['/students/profiles', '/me/students', '/parents', '/attendance', '/marks', '/academics/report-', '/analytics', '/dashboard', '/audit-logs']],
+  ['/parents', ['/parents', '/students/profiles', '/me/students', '/dashboard', '/audit-logs']],
+  ['/staff', ['/staff', '/students/classes', '/timetable', '/academics', '/dashboard', '/audit-logs']],
+  ['/timetable', ['/timetable', '/dashboard', '/audit-logs']],
+  ['/school', ['/school', '/academic-years', '/auth/me', '/students/classes', '/dashboard', '/audit-logs']],
+  ['/academic-years', ['/academic-years', '/school', '/auth/me', '/students/classes', '/dashboard', '/audit-logs']],
+  ['/permissions', ['/permissions', '/auth/me', '/dashboard', '/audit-logs']],
+  ['/users/me', ['/users/me', '/auth/me', '/staff', '/parents']],
+];
+
+function getInvalidatedPrefixes(path: string): string[] | null {
+  for (const [pattern, targets] of MUTATION_INVALIDATION_RULES) {
+    if (matchesPrefix(path, pattern)) {
+      return targets;
+    }
+  }
+  return null;
+}
 
 export function clearApiGetCache(): void {
   cacheEpoch += 1;
   getResponseCache.clear();
   inFlightGets.clear();
+  prefixInvalidatedSeq.clear();
+}
+
+function invalidateGetCacheForMutation(url?: string): void {
+  const path = normalizeEndpointPath(url);
+  const targets = getInvalidatedPrefixes(path);
+  if (targets === null) {
+    clearApiGetCache();
+    return;
+  }
+  if (targets.length === 0) {
+    return;
+  }
+
+  mutationSeq += 1;
+  const seq = mutationSeq;
+  for (const target of targets) {
+    prefixInvalidatedSeq.set(target, seq);
+  }
+  for (const [key, entry] of getResponseCache.entries()) {
+    if (targets.some((prefix) => matchesPrefix(entry.path, prefix))) {
+      getResponseCache.delete(key);
+    }
+  }
+  for (const [key, inflight] of inFlightGets.entries()) {
+    if (targets.some((prefix) => matchesPrefix(inflight.path, prefix))) {
+      inFlightGets.delete(key);
+    }
+  }
+}
+
+function wasPathInvalidatedSince(path: string, startSeq: number): boolean {
+  for (const [prefix, seq] of prefixInvalidatedSeq.entries()) {
+    if (seq > startSeq && matchesPrefix(path, prefix)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function shouldSkipGetCache(url: string, config?: AxiosRequestConfig): boolean {
@@ -42,7 +143,7 @@ function buildGetCacheKey(url: string, config?: AxiosRequestConfig): string {
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const method = (config.method ?? 'get').toLowerCase();
   if (method !== 'get') {
-    clearApiGetCache();
+    invalidateGetCacheForMutation(config.url);
   }
   const token = tokenStorage.getAccessToken();
   if (token) {
@@ -63,7 +164,7 @@ apiClient.interceptors.response.use(
   (response) => {
     const method = (response.config.method ?? 'get').toLowerCase();
     if (method !== 'get') {
-      clearApiGetCache();
+      invalidateGetCacheForMutation(response.config.url);
     }
     const body = response.data as { success?: boolean; data?: unknown };
     if (body && typeof body === 'object' && 'success' in body && 'data' in body) {
@@ -141,6 +242,7 @@ apiClient.get = (<T = unknown, R = AxiosResponse<T>, D = unknown>(
   }
 
   const key = buildGetCacheKey(url, config);
+  const path = normalizeEndpointPath(apiClient.getUri({ url, params: config?.params }));
   const now = Date.now();
   const cached = getResponseCache.get(key);
   if (cached && cached.expiresAt > now) {
@@ -149,10 +251,11 @@ apiClient.get = (<T = unknown, R = AxiosResponse<T>, D = unknown>(
 
   const existingInFlight = inFlightGets.get(key);
   if (existingInFlight) {
-    return existingInFlight.then((res) => ({ ...res } as unknown as R));
+    return existingInFlight.promise.then((res) => ({ ...res } as unknown as R));
   }
 
   const requestEpoch = cacheEpoch;
+  const startSeq = mutationSeq;
   const ttl = url.includes('/communication/notifications')
     ? NOTIFICATIONS_GET_CACHE_TTL_MS
     : DEFAULT_GET_CACHE_TTL_MS;
@@ -160,19 +263,27 @@ apiClient.get = (<T = unknown, R = AxiosResponse<T>, D = unknown>(
   const promise = originalGet<T, AxiosResponse<T>, D>(url, config) as Promise<AxiosResponse<T>>;
   const trackedPromise = promise
     .then((response) => {
-      if (requestEpoch === cacheEpoch && response.status >= 200 && response.status < 300) {
+      if (
+        requestEpoch === cacheEpoch &&
+        !wasPathInvalidatedSince(path, startSeq) &&
+        response.status >= 200 &&
+        response.status < 300
+      ) {
         getResponseCache.set(key, {
           response,
           expiresAt: Date.now() + ttl,
+          path,
         });
       }
       return response;
     })
     .finally(() => {
-      inFlightGets.delete(key);
+      if (inFlightGets.get(key)?.promise === trackedPromise) {
+        inFlightGets.delete(key);
+      }
     });
 
-  inFlightGets.set(key, trackedPromise);
+  inFlightGets.set(key, { path, promise: trackedPromise });
   return trackedPromise as unknown as Promise<R>;
 }) as typeof apiClient.get;
 
