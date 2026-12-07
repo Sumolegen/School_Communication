@@ -40,6 +40,13 @@ export const schoolService = {
     return data;
   },
 
+  getCurrentAcademicYear: async () => {
+    const { data } = await apiClient.get<AcademicYear>('/academic-years/current', {
+      headers: { 'x-bypass-cache': '1' },
+    });
+    return data;
+  },
+
   createAcademicYear: async (payload: {
     name: string;
     startDate: string;
@@ -75,7 +82,7 @@ export const schoolService = {
     return data;
   },
 
-  listSchoolOverrides: async () => {
+  listSchoolOverrides: async (schoolId?: string) => {
     const { data } = await apiClient.get<
       Array<{
         id: string;
@@ -83,16 +90,23 @@ export const schoolService = {
         role: { code: RoleCode; name: string };
         permission: { code: string; description?: string };
       }>
-    >('/permissions/school-overrides');
+    >('/permissions/school-overrides', {
+      params: schoolId ? { schoolId } : undefined,
+    });
     return data;
   },
 
-  upsertPermissionOverride: async (payload: {
-    roleCode: RoleCode;
-    permissionCode: string;
-    granted: boolean;
-  }) => {
-    const { data } = await apiClient.put('/permissions/school-overrides', payload);
+  upsertPermissionOverride: async (
+    payload: {
+      roleCode: RoleCode;
+      permissionCode: string;
+      granted: boolean;
+    },
+    schoolId?: string,
+  ) => {
+    const { data } = await apiClient.put('/permissions/school-overrides', payload, {
+      params: schoolId ? { schoolId } : undefined,
+    });
     return data;
   },
 };

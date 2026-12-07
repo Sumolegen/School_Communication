@@ -7,6 +7,7 @@ interface FileUploaderProps {
   category: 'HOMEWORK' | 'CIRCULAR' | 'PHOTO' | 'ANNOUNCEMENT' | 'MESSAGE' | 'LOGO' | 'CLASS_UPDATE' | 'OTHER';
   accept?: string;
   label?: string;
+  schoolId?: string;
   onUploaded: (file: FileMeta) => void;
 }
 
@@ -14,6 +15,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
   category,
   accept = 'application/pdf,image/jpeg,image/png,image/webp',
   label = 'Upload PDF or Image (images auto-compressed)',
+  schoolId,
   onUploaded,
 }) => {
   const [uploading, setUploading] = useState(false);
@@ -25,7 +27,7 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
     setUploading(true);
     setError(null);
     try {
-      const uploaded = await filesService.upload(file, category);
+      const uploaded = await filesService.upload(file, category, schoolId);
       onUploaded(uploaded);
     } catch {
       setError('Upload failed. Ensure file is PDF/Image under 10 MB.');

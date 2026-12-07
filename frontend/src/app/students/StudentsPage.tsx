@@ -580,10 +580,10 @@ export const StudentsPage: React.FC = () => {
         </>
       )}
 
-      <Modal open={studentModal} title="Add Student & Link Parent" onClose={() => setStudentModal(false)}>
+      <Modal open={studentModal} title="Add Student & Link Parent" onClose={() => setStudentModal(false)} maxWidth={820}>
         <form onSubmit={handleCreateStudent}>
-          <div className="grid-2">
-            <FormField label="Admission Number (auto-generated if blank)">
+          <div className="grid-3">
+            <FormField label="Admission No">
               <div style={{ display: 'flex', gap: 6 }}>
                 <input className="input" value={admissionNo} onChange={(e) => setAdmissionNo(e.target.value)} />
                 <Button type="button" size="sm" variant="outline" title="Generate next ID" onClick={handleAutoAdmissionNo}>
@@ -594,11 +594,11 @@ export const StudentsPage: React.FC = () => {
             <FormField label="Roll Number">
               <input className="input" value={rollNo} onChange={(e) => setRollNo(e.target.value)} />
             </FormField>
-          </div>
-          <div className="grid-2">
             <FormField label="Student Full Name" required>
               <input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
             </FormField>
+          </div>
+          <div className="grid-4">
             <FormField label="Class & Section" required>
               <select className="select" value={sectionId} onChange={(e) => setSectionId(e.target.value)} required>
                 {sections.map((sec) => (
@@ -608,8 +608,6 @@ export const StudentsPage: React.FC = () => {
                 ))}
               </select>
             </FormField>
-          </div>
-          <div className="grid-3">
             <FormField label="Date of Birth">
               <input className="input" type="date" value={dateOfBirth} onChange={(e) => setDateOfBirth(e.target.value)} />
             </FormField>
@@ -625,38 +623,36 @@ export const StudentsPage: React.FC = () => {
               <input className="input" placeholder="e.g. O+" value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)} />
             </FormField>
           </div>
-          <FormField label="Residential Address">
-            <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} />
-          </FormField>
-          {registeredParents.length > 0 && (
-            <FormField
-              label="Quick Pick Existing Registered Parent (optional)"
-              hint={
-                isPrincipal
-                  ? 'Link a sibling to an existing parent account'
-                  : 'Only Principal / School Admin can create Parent logins and PINs. Pick an Admin-created parent account below.'
-              }
-            >
-              <select
-                className="select"
-                value=""
-                onChange={(e) => {
-                  const chosen = registeredParents.find((p) => p.id === e.target.value);
-                  if (chosen) {
-                    setParentFullName(chosen.fullName);
-                    setGuardianPhone(chosen.phone);
-                  }
-                }}
-              >
-                <option value="">-- Choose registered parent --</option>
-                {registeredParents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.fullName} ({p.phone})
-                  </option>
-                ))}
-              </select>
+          <div className={registeredParents.length > 0 ? 'grid-2' : undefined}>
+            <FormField label="Residential Address">
+              <input className="input" value={address} onChange={(e) => setAddress(e.target.value)} />
             </FormField>
-          )}
+            {registeredParents.length > 0 && (
+              <FormField
+                label="Registered Parents"
+                hint={!isPrincipal ? 'Admin-created parent accounts only.' : undefined}
+              >
+                <select
+                  className="select"
+                  value=""
+                  onChange={(e) => {
+                    const chosen = registeredParents.find((p) => p.id === e.target.value);
+                    if (chosen) {
+                      setParentFullName(chosen.fullName);
+                      setGuardianPhone(chosen.phone);
+                    }
+                  }}
+                >
+                  <option value="">-- Choose registered parent --</option>
+                  {registeredParents.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName} ({p.phone})
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )}
+          </div>
           <div className="grid-3">
             <FormField label={isPrincipal ? 'Parent Full Name' : 'Parent Full Name (Admin-created)'} required={isPrincipal}>
               <input
@@ -698,17 +694,16 @@ export const StudentsPage: React.FC = () => {
         open={Boolean(editingStudent)}
         title={`Edit Student — ${editingStudent?.fullName ?? ''}`}
         onClose={() => setEditingStudent(null)}
+        maxWidth={820}
       >
         <form onSubmit={handleEditStudent}>
-          <div className="grid-2">
+          <div className="grid-3">
             <FormField label="Student Full Name" required>
               <input className="input" value={editFullName} onChange={(e) => setEditFullName(e.target.value)} required />
             </FormField>
             <FormField label="Roll Number">
               <input className="input" value={editRollNo} onChange={(e) => setEditRollNo(e.target.value)} />
             </FormField>
-          </div>
-          <div className="grid-2">
             <FormField label="Class & Section" required>
               <select className="select" value={editSectionId} onChange={(e) => setEditSectionId(e.target.value)} required>
                 {sections.map((sec) => (
@@ -718,6 +713,8 @@ export const StudentsPage: React.FC = () => {
                 ))}
               </select>
             </FormField>
+          </div>
+          <div className="grid-4">
             <FormField label="Student Status" required>
               <select
                 className="select"
@@ -729,8 +726,6 @@ export const StudentsPage: React.FC = () => {
                 <option value="TRANSFERRED">TRANSFERRED</option>
               </select>
             </FormField>
-          </div>
-          <div className="grid-3">
             <FormField label="Date of Birth">
               <input className="input" type="date" value={editDateOfBirth} onChange={(e) => setEditDateOfBirth(e.target.value)} />
             </FormField>
@@ -746,31 +741,33 @@ export const StudentsPage: React.FC = () => {
               <input className="input" value={editBloodGroup} onChange={(e) => setEditBloodGroup(e.target.value)} />
             </FormField>
           </div>
-          <FormField label="Address">
-            <input className="input" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
-          </FormField>
-          {registeredParents.length > 0 && (
-            <FormField label="Select Existing Registered Parent (optional)">
-              <select
-                className="select"
-                value=""
-                onChange={(e) => {
-                  const chosen = registeredParents.find((p) => p.id === e.target.value);
-                  if (chosen) {
-                    setEditParentName(chosen.fullName);
-                    setEditParentPhone(chosen.phone);
-                  }
-                }}
-              >
-                <option value="">-- Choose registered parent --</option>
-                {registeredParents.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.fullName} ({p.phone})
-                  </option>
-                ))}
-              </select>
+          <div className={registeredParents.length > 0 ? 'grid-2' : undefined}>
+            <FormField label="Address">
+              <input className="input" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} />
             </FormField>
-          )}
+            {registeredParents.length > 0 && (
+              <FormField label="Registered Parents">
+                <select
+                  className="select"
+                  value=""
+                  onChange={(e) => {
+                    const chosen = registeredParents.find((p) => p.id === e.target.value);
+                    if (chosen) {
+                      setEditParentName(chosen.fullName);
+                      setEditParentPhone(chosen.phone);
+                    }
+                  }}
+                >
+                  <option value="">-- Choose registered parent --</option>
+                  {registeredParents.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.fullName} ({p.phone})
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            )}
+          </div>
           <div className="grid-3">
             <FormField label={isPrincipal ? 'Parent Full Name' : 'Linked Parent Name (Admin-only)'}>
               <input

@@ -28,6 +28,7 @@ export const filesService = {
   upload: async (
     file: File,
     category: 'HOMEWORK' | 'CIRCULAR' | 'PHOTO' | 'ANNOUNCEMENT' | 'MESSAGE' | 'LOGO' | 'CLASS_UPDATE' | 'OTHER' = 'OTHER',
+    schoolId?: string,
   ) => {
     const prepared = await compressImageIfNeeded(file);
     const formData = new FormData();
@@ -36,6 +37,7 @@ export const filesService = {
 
     const { data } = await apiClient.post<FileMeta>('/files/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      params: schoolId ? { schoolId } : undefined,
     });
     if (data?.id && prepared.type.startsWith('image/')) {
       storeBlobUrl(getBlobCacheKey(data.id), URL.createObjectURL(prepared));

@@ -24,14 +24,15 @@ import { isPrincipalOrAdmin, ROLE_LABELS, ROUTES } from '@/constants';
 import { useAuth } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { dashboardService } from '@/services/dashboard.service';
-import { DashboardSummaryResponse } from '@/types';
+import { schoolService } from '@/services/school.service';
+import { AcademicYear, DashboardSummaryResponse } from '@/types';
 import { formatDate } from '@/utils';
-import { SchoolAdminControls } from './SchoolAdminControls';
 import { SuperAdminSchoolConsole } from './SuperAdminSchoolConsole';
 
 export const DashboardPage: React.FC = () => {
   const { user, activeStudent } = useAuth();
   const [data, setData] = useState<DashboardSummaryResponse | null>(null);
+  const [currentAcademicYear, setCurrentAcademicYear] = useState<AcademicYear | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,14 +40,20 @@ export const DashboardPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await dashboardService.getSummary(activeStudent?.id);
+      const [res, activeYear] = await Promise.all([
+        dashboardService.getSummary(activeStudent?.id),
+        user?.role && user.role !== 'SUPER_ADMIN'
+          ? schoolService.getCurrentAcademicYear().catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setData(res);
+      setCurrentAcademicYear(activeYear);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load dashboard summary.'));
     } finally {
       setLoading(false);
     }
-  }, [activeStudent?.id]);
+  }, [activeStudent?.id, user?.role]);
 
   useEffect(() => {
     void loadDashboard();
@@ -93,6 +100,9 @@ export const DashboardPage: React.FC = () => {
           }
           actions={
             <>
+              {currentAcademicYear && (
+                <Badge variant="primary">Academic Year: {currentAcademicYear.name}</Badge>
+              )}
               <Link to={ROUTES.CLASSES}>
                 <Button size="sm" variant="outline">Manage Classes</Button>
               </Link>
@@ -298,8 +308,6 @@ export const DashboardPage: React.FC = () => {
             )}
           </div>
         </div>
-
-        {!isVicePrincipal && <SchoolAdminControls />}
       </div>
     );
   }
@@ -318,6 +326,9 @@ export const DashboardPage: React.FC = () => {
           }
           actions={
             <>
+              {currentAcademicYear && (
+                <Badge variant="primary">Academic Year: {currentAcademicYear.name}</Badge>
+              )}
               <Link to={ROUTES.STUDENTS}>
                 <Button size="sm" variant="accent">Manage Students</Button>
               </Link>
@@ -460,6 +471,11 @@ export const DashboardPage: React.FC = () => {
         <PageHeader
           title={`Welcome, ${user.fullName}`}
           subtitle="Your assigned classes, subjects, daily attendance, and homework overview"
+          actions={
+            currentAcademicYear ? (
+              <Badge variant="primary">Academic Year: {currentAcademicYear.name}</Badge>
+            ) : undefined
+          }
         />
         <div className="grid-4">
           <StatCard label="Assigned Classes" value={data.assignedClasses?.length ?? 0} icon={<Users size={20} />} />
@@ -539,6 +555,11 @@ export const DashboardPage: React.FC = () => {
           student
             ? `${student.section?.schoolClass?.name ?? ''} - ${student.section?.name ?? ''} • Admission No ${student.admissionNo}`
             : 'No student profile linked yet.'
+        }
+        actions={
+          currentAcademicYear ? (
+            <Badge variant="primary">Academic Year: {currentAcademicYear.name}</Badge>
+          ) : undefined
         }
       />
 

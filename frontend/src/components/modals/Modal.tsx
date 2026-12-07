@@ -27,7 +27,7 @@ export const Modal: React.FC<ModalProps> = ({ open, title, onClose, children, ma
       onClick={onClose}
     >
       <div
-        className="card"
+        className="card hide-scrollbar"
         style={{
           width: '100%',
           maxWidth,
