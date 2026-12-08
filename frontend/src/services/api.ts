@@ -137,8 +137,9 @@ function shouldSkipGetCache(url: string, config?: AxiosRequestConfig): boolean {
 
 function buildGetCacheKey(url: string, config?: AxiosRequestConfig): string {
   const token = tokenStorage.getAccessToken() ?? 'anon';
+  const schoolScope = tokenStorage.getSuperAdminSchoolId() ?? 'default';
   const uri = apiClient.getUri({ url, params: config?.params });
-  return `${token}::${uri}`;
+  return `${token}::${schoolScope}::${uri}`;
 }
 
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -149,6 +150,10 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = tokenStorage.getAccessToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  const superAdminSchoolId = tokenStorage.getSuperAdminSchoolId();
+  if (superAdminSchoolId && !config.headers['x-school-id']) {
+    config.headers['x-school-id'] = superAdminSchoolId;
   }
   return config;
 });

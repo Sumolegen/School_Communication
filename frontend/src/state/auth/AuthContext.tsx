@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authService, AuthSessionResponse } from '@/services/auth.service';
+import { clearApiGetCache } from '@/services/api';
+import { schoolService } from '@/services/school.service';
 import {
   LoginPayload,
   OtpVerifyPayload,
@@ -14,11 +16,15 @@ import { applySchoolTheme, clearOfflineCaches, tokenStorage } from '@/utils';
 export interface AuthContextValue {
   user: UserSession | null;
   school: SchoolConfig | null;
+  schoolsList: SchoolConfig[];
+  activeSuperAdminSchoolId: string | null;
   students: StudentRecord[];
   activeStudent: StudentRecord | null;
   loading: boolean;
   isAuthenticated: boolean;
   setActiveStudentId: (studentId: string) => void;
+  setActiveSuperAdminSchoolId: (schoolId: string) => void;
+  refreshSuperAdminSchools: () => Promise<void>;
   loginWithPin: (payload: LoginPayload) => Promise<AuthSessionResponse>;
   verifyOtp: (payload: OtpVerifyPayload) => Promise<AuthSessionResponse>;
   signupUser: (payload: RegisterUserPayload) => Promise<AuthSessionResponse>;
@@ -33,16 +39,48 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<UserSession | null>(null);
   const [school, setSchool] = useState<SchoolConfig | null>(null);
+  const [schoolsList, setSchoolsList] = useState<SchoolConfig[]>([]);
+  const [activeSuperAdminSchoolId, setActiveSuperAdminSchoolIdState] = useState<string | null>(
+    tokenStorage.getSuperAdminSchoolId(),
+  );
   const [students, setStudents] = useState<StudentRecord[]>([]);
   const [activeStudentId, setActiveStudentIdState] = useState<string | null>(tokenStorage.getActiveStudentId());
   const [loading, setLoading] = useState<boolean>(true);
 
+  const syncSuperAdminSchools = useCallback(async () => {
+    try {
+      const list = await schoolService.listSchools();
+      setSchoolsList(list);
+      const storedId = tokenStorage.getSuperAdminSchoolId();
+      const matched = list.find((s) => s.id === storedId) ?? list.find((s) => s.isActive) ?? list[0] ?? null;
+      if (matched) {
+        tokenStorage.setSuperAdminSchoolId(matched.id);
+        setActiveSuperAdminSchoolIdState(matched.id);
+        setSchool(matched);
+        applySchoolTheme(matched.primaryColor, matched.accentColor);
+      } else {
+        tokenStorage.setSuperAdminSchoolId(null);
+        setActiveSuperAdminSchoolIdState(null);
+      }
+    } catch {
+      // Keep default branding if schools list cannot be loaded yet
+    }
+  }, []);
+
   const applySessionPayload = useCallback(
-    (payload: { user: UserSession; school: SchoolConfig | null; students: StudentRecord[] }) => {
+    async (payload: { user: UserSession; school: SchoolConfig | null; students: StudentRecord[] }) => {
       setUser(payload.user);
-      setSchool(payload.school);
       setStudents(payload.students);
-      applySchoolTheme(payload.school?.primaryColor, payload.school?.accentColor);
+
+      if (payload.user.role === 'SUPER_ADMIN') {
+        await syncSuperAdminSchools();
+      } else {
+        tokenStorage.setSuperAdminSchoolId(null);
+        setActiveSuperAdminSchoolIdState(null);
+        setSchoolsList([]);
+        setSchool(payload.school);
+        applySchoolTheme(payload.school?.primaryColor, payload.school?.accentColor);
+      }
 
       const stored = tokenStorage.getActiveStudentId();
       const matched = payload.students.find((s) => s.id === stored) ?? payload.students[0] ?? null;
@@ -53,7 +91,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveStudentIdState(null);
       }
     },
-    [],
+    [syncSuperAdminSchools],
   );
 
   const refreshSession = useCallback(async () => {
@@ -65,11 +103,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       const me = await authService.getMe();
-      applySessionPayload(me);
+      await applySessionPayload(me);
     } catch {
       tokenStorage.clearTokens();
       setUser(null);
       setSchool(null);
+      setSchoolsList([]);
+      setActiveSuperAdminSchoolIdState(null);
       setStudents([]);
       applySchoolTheme('#0F294A', '#D97706');
     } finally {
@@ -86,12 +126,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     tokenStorage.setActiveStudentId(studentId);
   }, []);
 
+  const setActiveSuperAdminSchoolId = useCallback(
+    (schoolId: string) => {
+      const matched = schoolsList.find((s) => s.id === schoolId) ?? null;
+      tokenStorage.setSuperAdminSchoolId(schoolId);
+      setActiveSuperAdminSchoolIdState(schoolId);
+      clearApiGetCache();
+      clearOfflineCaches();
+      if (matched) {
+        setSchool(matched);
+        applySchoolTheme(matched.primaryColor, matched.accentColor);
+      }
+    },
+    [schoolsList],
+  );
+
+  const refreshSuperAdminSchools = useCallback(async () => {
+    if (user?.role !== 'SUPER_ADMIN') return;
+    await syncSuperAdminSchools();
+  }, [syncSuperAdminSchools, user?.role]);
+
   const loginWithPin = useCallback(
     async (payload: LoginPayload) => {
       const res = await authService.loginWithPin(payload);
       clearOfflineCaches();
+      clearApiGetCache();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
-      applySessionPayload(res);
+      await applySessionPayload(res);
       return res;
     },
     [applySessionPayload],
@@ -101,8 +162,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (payload: OtpVerifyPayload) => {
       const res = await authService.verifyOtp(payload);
       clearOfflineCaches();
+      clearApiGetCache();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
-      applySessionPayload(res);
+      await applySessionPayload(res);
       return res;
     },
     [applySessionPayload],
@@ -112,8 +174,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (payload: RegisterUserPayload) => {
       const res = await authService.signupUser(payload);
       clearOfflineCaches();
+      clearApiGetCache();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
-      applySessionPayload(res);
+      await applySessionPayload(res);
       return res;
     },
     [applySessionPayload],
@@ -123,8 +186,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (payload: RegisterSchoolPayload) => {
       const res = await authService.signupSchool(payload);
       clearOfflineCaches();
+      clearApiGetCache();
       tokenStorage.setTokens(res.accessToken, res.refreshToken);
-      applySessionPayload(res);
+      await applySessionPayload(res);
       return res;
     },
     [applySessionPayload],
@@ -139,8 +203,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Clear local session regardless of network errors
     } finally {
       tokenStorage.clearTokens();
+      clearApiGetCache();
       setUser(null);
       setSchool(null);
+      setSchoolsList([]);
+      setActiveSuperAdminSchoolIdState(null);
       setStudents([]);
       setActiveStudentIdState(null);
       applySchoolTheme('#0F294A', '#D97706');
@@ -149,6 +216,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setSchoolConfig = useCallback((updated: SchoolConfig) => {
     setSchool(updated);
+    setSchoolsList((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     applySchoolTheme(updated.primaryColor, updated.accentColor);
   }, []);
 
@@ -161,11 +229,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => ({
       user,
       school,
+      schoolsList,
+      activeSuperAdminSchoolId,
       students,
       activeStudent,
       loading,
       isAuthenticated: Boolean(user),
       setActiveStudentId,
+      setActiveSuperAdminSchoolId,
+      refreshSuperAdminSchools,
       loginWithPin,
       verifyOtp,
       signupUser,
@@ -174,7 +246,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       refreshSession,
       setSchoolConfig,
     }),
-    [user, school, students, activeStudent, loading, setActiveStudentId, loginWithPin, verifyOtp, signupUser, signupSchool, logout, refreshSession, setSchoolConfig],
+    [
+      user,
+      school,
+      schoolsList,
+      activeSuperAdminSchoolId,
+      students,
+      activeStudent,
+      loading,
+      setActiveStudentId,
+      setActiveSuperAdminSchoolId,
+      refreshSuperAdminSchools,
+      loginWithPin,
+      verifyOtp,
+      signupUser,
+      signupSchool,
+      logout,
+      refreshSession,
+      setSchoolConfig,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

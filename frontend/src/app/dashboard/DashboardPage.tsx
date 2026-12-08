@@ -30,7 +30,7 @@ import { formatDate } from '@/utils';
 import { SuperAdminSchoolConsole } from './SuperAdminSchoolConsole';
 
 export const DashboardPage: React.FC = () => {
-  const { user, activeStudent } = useAuth();
+  const { user, activeStudent, activeSuperAdminSchoolId, refreshSuperAdminSchools, school } = useAuth();
   const [data, setData] = useState<DashboardSummaryResponse | null>(null);
   const [currentAcademicYear, setCurrentAcademicYear] = useState<AcademicYear | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,7 +42,7 @@ export const DashboardPage: React.FC = () => {
     try {
       const [res, activeYear] = await Promise.all([
         dashboardService.getSummary(activeStudent?.id),
-        user?.role && user.role !== 'SUPER_ADMIN'
+        user?.role
           ? schoolService.getCurrentAcademicYear().catch(() => null)
           : Promise.resolve(null),
       ]);
@@ -53,7 +53,12 @@ export const DashboardPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [activeStudent?.id, user?.role]);
+  }, [activeStudent?.id, activeSuperAdminSchoolId, user?.role]);
+
+  const handleSuperAdminRefresh = useCallback(async () => {
+    await refreshSuperAdminSchools();
+    await loadDashboard();
+  }, [loadDashboard, refreshSuperAdminSchools]);
 
   useEffect(() => {
     void loadDashboard();
@@ -63,40 +68,24 @@ export const DashboardPage: React.FC = () => {
   if (error) return <ErrorState message={error} onRetry={loadDashboard} />;
   if (!data || !user) return <EmptyState />;
 
-  // Platform Super Admin Dashboard
-  if (user.role === 'SUPER_ADMIN') {
-    const pm = data.platformMetrics;
-    return (
-      <div>
-        <PageHeader
-          title="Platform Super Admin Console"
-          subtitle="Cross-school onboarding, subscription status, and platform health"
-        />
-        <div className="grid-4">
-          <StatCard label="Total Schools" value={pm?.totalSchools ?? 0} icon={<Building2 size={20} />} />
-          <StatCard label="Active Subscriptions" value={pm?.activeSchools ?? 0} accent icon={<Award size={20} />} />
-          <StatCard label="Total Users" value={pm?.totalUsers ?? 0} icon={<Users size={20} />} />
-          <StatCard label="Total Students" value={pm?.totalStudents ?? 0} icon={<GraduationCap size={20} />} />
-        </div>
-        <SuperAdminSchoolConsole schools={data.schools ?? []} onRefresh={loadDashboard} />
-      </div>
-    );
-  }
-
-  // Principal & Vice Principal Administrative Dashboards
+  // Super Admin, Principal & Vice Principal Administrative Dashboards
   if (isPrincipalOrAdmin(user.role) || user.role === 'VICE_PRINCIPAL') {
+    const isSuperAdmin = user.role === 'SUPER_ADMIN';
     const isVicePrincipal = user.role === 'VICE_PRINCIPAL';
     const vpInfo = data.hierarchyOverview?.vicePrincipal;
     const secretaries = data.hierarchyOverview?.secretaries ?? [];
+    const pm = data.platformMetrics;
 
     return (
       <div>
         <PageHeader
           title={`Welcome, ${user.fullName}`}
           subtitle={
-            isVicePrincipal
-              ? 'Vice Principal Console — Administrative oversight for LKG to Class 8 (Reporting to Principal)'
-              : `${ROLE_LABELS[user.role]} Console — Full access across LKG to Class 12, hierarchy, staff & reports`
+            isSuperAdmin
+              ? `Platform Super Admin Console — Full administrative & cross-school access (${school?.name ?? 'Active School'})`
+              : isVicePrincipal
+                ? 'Vice Principal Console — Administrative oversight for LKG to Class 8 (Reporting to Principal)'
+                : `${ROLE_LABELS[user.role]} Console — Full access across LKG to Class 12, hierarchy, staff & reports`
           }
           actions={
             <>
@@ -308,6 +297,21 @@ export const DashboardPage: React.FC = () => {
             )}
           </div>
         </div>
+
+        {isSuperAdmin && (
+          <div style={{ marginTop: 24 }}>
+            <h2 style={{ margin: '0 0 12px', fontSize: '1.15rem', color: 'var(--brand-primary)' }}>
+              Platform-Wide Schools Overview
+            </h2>
+            <div className="grid-4">
+              <StatCard label="Total Schools" value={pm?.totalSchools ?? 0} icon={<Building2 size={20} />} />
+              <StatCard label="Active Subscriptions" value={pm?.activeSchools ?? 0} accent icon={<Award size={20} />} />
+              <StatCard label="Total Users" value={pm?.totalUsers ?? 0} icon={<Users size={20} />} />
+              <StatCard label="Total Students" value={pm?.totalStudents ?? 0} icon={<GraduationCap size={20} />} />
+            </div>
+            <SuperAdminSchoolConsole schools={data.schools ?? []} onRefresh={handleSuperAdminRefresh} />
+          </div>
+        )}
       </div>
     );
   }

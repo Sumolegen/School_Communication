@@ -49,19 +49,19 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Classes & Promotion',
         to: ROUTES.CLASSES,
         icon: <FolderKanban size={18} />,
-        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
       },
       {
         label: 'Students',
         to: ROUTES.STUDENTS,
         icon: <Users size={18} />,
-        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'TEACHER'],
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'TEACHER'],
       },
       {
         label: 'Parent Accounts',
         to: ROUTES.PARENTS,
         icon: <UserPlus size={18} />,
-        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
       },
       {
         label: 'Staff & Hierarchy',
@@ -72,13 +72,13 @@ const NAV_GROUPS: NavGroup[] = [
         label: 'Activity Audit Logs',
         to: ROUTES.AUDIT_LOGS,
         icon: <Activity size={18} />,
-        roles: ['PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL'],
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL'],
       },
       {
         label: 'Roles & Permissions',
         to: ROUTES.ROLES_PERMISSIONS,
         icon: <ShieldCheck size={18} />,
-        roles: ['PRINCIPAL', 'SCHOOL_ADMIN'],
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN'],
       },
     ],
   },
@@ -269,9 +269,6 @@ export const Sidebar: React.FC = () => {
               (!item.permission || hasPermission(item.permission)),
           );
           if (visibleItems.length === 0) return null;
-          if (user.role === 'SUPER_ADMIN' && group.heading !== 'Overview') {
-            return null;
-          }
           return (
             <div key={group.heading} style={{ marginBottom: 16 }}>
               <div

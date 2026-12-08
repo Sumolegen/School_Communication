@@ -1,5 +1,6 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { AdminDashboardService } from '@modules/dashboard/admin-dashboard/admin-dashboard.service';
 import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { TenantGuard } from '@shared/guards/tenant.guard';
@@ -109,5 +110,144 @@ describe('Tenant Isolation & Ownership Enforcement', () => {
     await expect(assertSectionAccess(prismaMock, unassignedTeacher, 'sec-1')).rejects.toThrow(
       ForbiddenException,
     );
+  });
+
+  it('TenantGuard populates SUPER_ADMIN schoolId from valid x-school-id header only', () => {
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+    const targetSchoolUuid = '15fab2da-cd8b-46ba-a323-dd110dca9bc9';
+    const superAdmin: AuthUser = {
+      ...schoolAUser,
+      userId: 'super-1',
+      schoolId: null,
+      role: RoleCode.SUPER_ADMIN,
+      fullName: 'Super Admin',
+    };
+
+    expect(
+      guard.canActivate(
+        mockContext({
+          user: superAdmin,
+          headers: { 'x-school-id': targetSchoolUuid },
+          query: {},
+          params: {},
+          body: {},
+        }),
+      ),
+    ).toBe(true);
+    expect(superAdmin.schoolId).toBe(targetSchoolUuid);
+
+    const invalidHeaderSuperAdmin: AuthUser = {
+      ...superAdmin,
+      schoolId: null,
+    };
+    expect(
+      guard.canActivate(
+        mockContext({
+          user: invalidHeaderSuperAdmin,
+          headers: { 'x-school-id': 'not-a-uuid' },
+          query: {},
+          params: {},
+          body: {},
+        }),
+      ),
+    ).toBe(true);
+    expect(invalidHeaderSuperAdmin.schoolId).toBeNull();
+
+    const regularAdmin: AuthUser = { ...schoolAUser };
+    expect(
+      guard.canActivate(
+        mockContext({
+          user: regularAdmin,
+          headers: { 'x-school-id': targetSchoolUuid },
+          query: {},
+          params: {},
+          body: {},
+        }),
+      ),
+    ).toBe(true);
+    expect(regularAdmin.schoolId).toBe('school-a');
+  });
+
+  it('AdminDashboardService includes active school overview details for SUPER_ADMIN', async () => {
+    const targetSchoolUuid = '15fab2da-cd8b-46ba-a323-dd110dca9bc9';
+    const prismaMock = {
+      school: {
+        count: jest.fn().mockResolvedValue(1),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: targetSchoolUuid,
+            schoolCode: 'DEMO01',
+            name: 'Demo School',
+            _count: { students: 12, users: 8, classes: 4 },
+          },
+        ]),
+      },
+      user: {
+        count: jest.fn().mockResolvedValue(8),
+      },
+      studentProfile: {
+        count: jest.fn().mockResolvedValue(12),
+      },
+      staffProfile: {
+        count: jest.fn().mockResolvedValue(5),
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      schoolClass: {
+        count: jest.fn().mockResolvedValue(4),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      section: {
+        count: jest.fn().mockResolvedValue(6),
+      },
+      attendanceRecord: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      announcement: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      event: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      notification: {
+        count: jest.fn().mockResolvedValue(2),
+      },
+      auditLog: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    } as unknown as PrismaService;
+
+    const service = new AdminDashboardService(prismaMock);
+    const superAdmin: AuthUser = {
+      ...schoolAUser,
+      userId: 'super-1',
+      schoolId: targetSchoolUuid,
+      role: RoleCode.SUPER_ADMIN,
+      fullName: 'Super Admin',
+    };
+
+    const summary = await service.getSummary(superAdmin);
+    expect(summary).toMatchObject({
+      role: RoleCode.SUPER_ADMIN,
+      platformMetrics: {
+        totalSchools: 1,
+        activeSchools: 1,
+        totalUsers: 8,
+        totalStudents: 12,
+      },
+      counts: {
+        studentCount: 12,
+        parentCount: 8,
+        teacherCount: 5,
+        staffCount: 5,
+        classCount: 4,
+        sectionCount: 6,
+        unreadNotificationsCount: 2,
+      },
+      hierarchyOverview: {
+        vicePrincipal: null,
+        secretaries: [],
+      },
+    });
   });
 });

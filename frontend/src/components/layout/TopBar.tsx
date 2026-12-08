@@ -6,7 +6,17 @@ import { ROLE_LABELS, ROUTES } from '@/constants';
 import { useAuth, useNotifications } from '@/hooks';
 
 export const TopBar: React.FC = () => {
-  const { user, school, students, activeStudent, setActiveStudentId, logout } = useAuth();
+  const {
+    user,
+    school,
+    schoolsList,
+    activeSuperAdminSchoolId,
+    setActiveSuperAdminSchoolId,
+    students,
+    activeStudent,
+    setActiveStudentId,
+    logout,
+  } = useAuth();
   const { unreadCount } = useNotifications();
   const navigate = useNavigate();
 
@@ -21,6 +31,26 @@ export const TopBar: React.FC = () => {
         <div style={{ fontWeight: 700, color: 'var(--brand-primary)', fontSize: '1.02rem' }}>
           {school?.name ?? 'School Communication'}
         </div>
+        {user?.role === 'SUPER_ADMIN' && schoolsList.length > 0 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>School:</span>
+            <select
+              className="select"
+              style={{ width: 'auto', padding: '6px 10px', fontSize: '0.85rem', fontWeight: 600 }}
+              value={activeSuperAdminSchoolId ?? schoolsList[0]?.id ?? ''}
+              onChange={(e) => setActiveSuperAdminSchoolId(e.target.value)}
+              aria-label="Select active school"
+            >
+              {schoolsList
+                .filter((sch): sch is typeof sch & { id: string } => Boolean(sch.id))
+                .map((sch) => (
+                  <option key={sch.id} value={sch.id}>
+                    {sch.name} ({sch.schoolCode})
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
         {user?.role === 'PARENT' && students.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 600 }}>Child:</span>

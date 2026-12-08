@@ -5,6 +5,8 @@ import { ALLOW_CROSS_TENANT_KEY } from '../decorators/school-scoped.decorator';
 import { RoleCode } from '../enums';
 import { AuthUser } from '../interfaces';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class TenantGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
@@ -25,6 +27,7 @@ export class TenantGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<{
       user?: AuthUser;
+      headers?: Record<string, string | string[] | undefined>;
       params?: Record<string, string>;
       query?: Record<string, string>;
       body?: Record<string, unknown>;
@@ -35,11 +38,15 @@ export class TenantGuard implements CanActivate {
       return true;
     }
 
-    if (user.role === RoleCode.SUPER_ADMIN && allowCrossTenant) {
-      return true;
-    }
-
     if (user.role === RoleCode.SUPER_ADMIN) {
+      const rawSchoolHeader = request.headers?.['x-school-id'];
+      const headerSchoolId = Array.isArray(rawSchoolHeader) ? rawSchoolHeader[0] : rawSchoolHeader;
+      if (!user.schoolId && typeof headerSchoolId === 'string' && UUID_REGEX.test(headerSchoolId.trim())) {
+        user.schoolId = headerSchoolId.trim();
+      }
+      if (allowCrossTenant) {
+        return true;
+      }
       return true;
     }
 

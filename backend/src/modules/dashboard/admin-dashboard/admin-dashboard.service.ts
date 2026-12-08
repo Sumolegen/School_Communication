@@ -9,6 +9,8 @@ export class AdminDashboardService {
   constructor(private readonly prisma: PrismaService) {}
 
   async getSummary(user: AuthUser) {
+    const today = toDateOnly(new Date());
+
     if (user.role === RoleCode.SUPER_ADMIN) {
       const [totalSchools, activeSchools, totalUsers, totalStudents, schools] = await Promise.all([
         this.prisma.school.count(),
@@ -30,6 +32,11 @@ export class AdminDashboardService {
         }),
       ]);
 
+      const targetSchoolId = user.schoolId ?? schools[0]?.id;
+      const schoolOverview = targetSchoolId
+        ? await this.getSchoolAdminOverview(targetSchoolId, user.userId, today)
+        : null;
+
       return {
         role: user.role,
         platformMetrics: {
@@ -39,11 +46,11 @@ export class AdminDashboardService {
           totalStudents,
         },
         schools,
+        ...(schoolOverview ?? {}),
       };
     }
 
     const schoolId = resolveEffectiveSchoolId(user);
-    const today = toDateOnly(new Date());
     const isVicePrincipal = user.role === RoleCode.VICE_PRINCIPAL;
     const allowedClassIds = isVicePrincipal ? (user.assignedClassIds ?? []) : null;
     const allowedSectionIds = isVicePrincipal ? user.assignedSectionIds : null;
@@ -51,6 +58,16 @@ export class AdminDashboardService {
     if (isVicePrincipal) {
       return this.getVicePrincipalSummary(schoolId, user, today, allowedClassIds ?? [], allowedSectionIds ?? []);
     }
+
+    const schoolOverview = await this.getSchoolAdminOverview(schoolId, user.userId, today);
+
+    return {
+      role: user.role,
+      ...schoolOverview,
+    };
+  }
+
+  private async getSchoolAdminOverview(schoolId: string, userId: string, today: Date) {
 
     const [
       studentCount,
@@ -90,7 +107,7 @@ export class AdminDashboardService {
         orderBy: { eventDate: 'asc' },
       }),
       this.prisma.notification.count({
-        where: { schoolId, recipientUserId: user.userId, isRead: false },
+        where: { schoolId, recipientUserId: userId, isRead: false },
       }),
       this.prisma.schoolClass.findMany({
         where: { schoolId, isActive: true },
@@ -170,7 +187,6 @@ export class AdminDashboardService {
     });
 
     return {
-      role: user.role,
       counts: {
         studentCount,
         parentCount,

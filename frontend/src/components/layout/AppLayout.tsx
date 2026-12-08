@@ -1,10 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { useAuth } from '@/hooks';
 import { BottomNav } from './BottomNav';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 
 export const AppLayout: React.FC = () => {
+  const { activeSuperAdminSchoolId } = useAuth();
   const { pathname, search, key } = useLocation();
   const mainAreaRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
@@ -61,7 +63,7 @@ export const AppLayout: React.FC = () => {
       >
         <TopBar />
         <main ref={mainRef} className="page-content">
-          <Outlet />
+          <Outlet key={activeSuperAdminSchoolId ?? 'default'} />
         </main>
       </div>
       <BottomNav />
