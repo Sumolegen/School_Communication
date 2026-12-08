@@ -55,7 +55,7 @@ export const FeeCollection: React.FC = () => {
     void Promise.all([
       studentsService.listClasses(),
       schoolService.listAcademicYears(),
-      studentsService.listStudents({ limit: 200 }),
+      studentsService.listStudents({ limit: 100 }),
       billingApi.listFeeStructures({ isActive: 'true' }),
     ])
       .then(([clsList, ayList, stuRes, fsList]) => {

@@ -82,7 +82,7 @@ export const StudentFeeDetails: React.FC = () => {
           }
         } else {
           const [stuRes, fsRes, ayRes] = await Promise.all([
-            studentsService.listStudents({ limit: 200 }),
+            studentsService.listStudents({ limit: 100 }),
             billingApi.listFeeStructures({ isActive: 'true' }),
             schoolService.listAcademicYears(),
           ]);
