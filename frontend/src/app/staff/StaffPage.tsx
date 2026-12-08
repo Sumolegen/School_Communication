@@ -402,101 +402,106 @@ export const StaffPage: React.FC = () => {
             </div>
           </div>
 
-          {(hierarchy.principal || isSuperAdmin) && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 10,
-                background: 'var(--bg-muted)',
-                borderLeft: '4px solid var(--brand-primary)',
-                marginBottom: 12,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 8,
-              }}
-            >
-              <div>
-                <Badge variant="accent">Principal (Super Administrator)</Badge>{' '}
-                {hierarchy.principal ? (
-                  <>
-                    <strong style={{ marginLeft: 6 }}>{hierarchy.principal.user.fullName}</strong>{' '}
-                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                      ({hierarchy.principal.employeeCode})
-                    </span>
-                  </>
-                ) : (
-                  <span style={{ marginLeft: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                    Not assigned yet
-                  </span>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                {hierarchy.principalDirectClasses?.map((c) => (
-                  <Badge key={c.id} variant="primary">Direct: {c.name}</Badge>
-                ))}
-                {isSuperAdmin && (
-                  <Button
-                    size="sm"
-                    variant={hierarchy.principal ? 'outline' : 'accent'}
-                    onClick={() => setLeadershipModalRole('PRINCIPAL')}
-                  >
-                    {hierarchy.principal ? 'Manage / Assign Principal' : 'Assign Principal'}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
+          {(hierarchy.principal || hierarchy.vicePrincipal || isSuperAdmin) && (
+            <div className="grid-2" style={{ marginBottom: hierarchy.secretaries.length > 0 ? 14 : 0 }}>
+              {(hierarchy.principal || isSuperAdmin) && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    border: '1px solid var(--border-color)',
+                    borderLeft: '4px solid var(--brand-primary)',
+                    background: 'var(--bg-muted)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Badge variant="accent">Principal</Badge>
+                    {isSuperAdmin && (
+                      <Button
+                        size="sm"
+                        variant={hierarchy.principal ? 'outline' : 'accent'}
+                        onClick={() => setLeadershipModalRole('PRINCIPAL')}
+                      >
+                        {hierarchy.principal ? 'Manage / Assign' : 'Assign Principal'}
+                      </Button>
+                    )}
+                  </div>
+                  <div>
+                    {hierarchy.principal ? (
+                      <>
+                        <strong>{hierarchy.principal.user.fullName}</strong>{' '}
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                          ({hierarchy.principal.employeeCode})
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Not assigned yet</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {hierarchy.principalDirectClasses?.length ? (
+                      hierarchy.principalDirectClasses.map((c) => (
+                        <Badge key={c.id} variant="primary">Direct: {c.name}</Badge>
+                      ))
+                    ) : (
+                      <Badge variant="default">Entire School (LKG–Class 12)</Badge>
+                    )}
+                  </div>
+                </div>
+              )}
 
-          {(hierarchy.vicePrincipal || isSuperAdmin) && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 10,
-                background: '#f8fafc',
-                borderLeft: '4px solid var(--brand-accent)',
-                marginBottom: 12,
-                marginLeft: 18,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 8,
-              }}
-            >
-              <div>
-                <Badge variant="primary">Vice Principal</Badge>{' '}
-                {hierarchy.vicePrincipal ? (
-                  <>
-                    <strong style={{ marginLeft: 6 }}>{hierarchy.vicePrincipal.user.fullName}</strong>{' '}
-                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                      ({hierarchy.vicePrincipal.employeeCode}) — Reports to Principal
-                    </span>
-                  </>
-                ) : (
-                  <span style={{ marginLeft: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-                    Not assigned yet
-                  </span>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                <Badge variant="default">LKG to Class 8 & Secretaries 1–3</Badge>
-                {isSuperAdmin && (
-                  <Button
-                    size="sm"
-                    variant={hierarchy.vicePrincipal ? 'outline' : 'accent'}
-                    onClick={() => setLeadershipModalRole('VICE_PRINCIPAL')}
-                  >
-                    {hierarchy.vicePrincipal ? 'Manage / Assign Vice Principal' : 'Assign Vice Principal'}
-                  </Button>
-                )}
-              </div>
+              {(hierarchy.vicePrincipal || isSuperAdmin) && (
+                <div
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    border: '1px solid var(--border-color)',
+                    borderLeft: '4px solid var(--brand-accent)',
+                    background: 'var(--bg-muted)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Badge variant="primary">Vice Principal</Badge>
+                    {isSuperAdmin && (
+                      <Button
+                        size="sm"
+                        variant={hierarchy.vicePrincipal ? 'outline' : 'accent'}
+                        onClick={() => setLeadershipModalRole('VICE_PRINCIPAL')}
+                      >
+                        {hierarchy.vicePrincipal ? 'Manage / Assign' : 'Assign Vice Principal'}
+                      </Button>
+                    )}
+                  </div>
+                  <div>
+                    {hierarchy.vicePrincipal ? (
+                      <>
+                        <strong>{hierarchy.vicePrincipal.user.fullName}</strong>{' '}
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                          ({hierarchy.vicePrincipal.employeeCode}) • Reports to Principal
+                        </span>
+                      </>
+                    ) : (
+                      <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Not assigned yet</span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <Badge variant="default">LKG to Class 8 &amp; Secretaries 1–3</Badge>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {hierarchy.secretaries.length > 0 && (
-            <div className="grid-2" style={{ marginLeft: isVicePrincipal ? 0 : 18 }}>
+            <div className="grid-2">
               {hierarchy.secretaries.map((sec) => (
                 <div
                   key={sec.id}
