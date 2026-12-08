@@ -160,7 +160,8 @@ export const FeeCollection: React.FC = () => {
             onViewStudent={(rec) => navigate(`${ROUTES.BILLING_STUDENT_FEES}?studentId=${rec.studentId}`)}
           />
           <Pagination
-            meta={data.meta}
+            page={data.meta.page}
+            totalPages={data.meta.totalPages}
             onPageChange={(page) => setFilter((prev) => ({ ...prev, page }))}
           />
         </>

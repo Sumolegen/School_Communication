@@ -156,7 +156,8 @@ export const PaymentHistory: React.FC = () => {
             onViewAudit={!isParent ? handleViewAudit : undefined}
           />
           <Pagination
-            meta={data.meta}
+            page={data.meta.page}
+            totalPages={data.meta.totalPages}
             onPageChange={(page) => setFilter((prev) => ({ ...prev, page }))}
           />
         </>
