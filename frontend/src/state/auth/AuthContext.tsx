@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useEffect, useMemo, useState } from 
 import { authService, AuthSessionResponse } from '@/services/auth.service';
 import { clearApiGetCache } from '@/services/api';
 import { schoolService } from '@/services/school.service';
+import { clearStaffCache } from '@/services/staff.service';
+import { clearStudentsCache } from '@/services/students.service';
 import {
   LoginPayload,
   OtpVerifyPayload,
@@ -69,9 +71,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const applySessionPayload = useCallback(
     async (payload: { user: UserSession; school: SchoolConfig | null; students: StudentRecord[] }) => {
-      setUser(payload.user);
-      setStudents(payload.students);
-
       if (payload.user.role === 'SUPER_ADMIN') {
         await syncSuperAdminSchools();
       } else {
@@ -81,6 +80,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSchool(payload.school);
         applySchoolTheme(payload.school?.primaryColor, payload.school?.accentColor);
       }
+
+      setUser(payload.user);
+      setStudents(payload.students);
 
       const stored = tokenStorage.getActiveStudentId();
       const matched = payload.students.find((s) => s.id === stored) ?? payload.students[0] ?? null;
@@ -132,6 +134,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       tokenStorage.setSuperAdminSchoolId(schoolId);
       setActiveSuperAdminSchoolIdState(schoolId);
       clearApiGetCache();
+      clearStaffCache();
+      clearStudentsCache();
       clearOfflineCaches();
       if (matched) {
         setSchool(matched);
@@ -204,6 +208,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       tokenStorage.clearTokens();
       clearApiGetCache();
+      clearStaffCache();
+      clearStudentsCache();
       setUser(null);
       setSchool(null);
       setSchoolsList([]);

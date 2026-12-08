@@ -152,8 +152,18 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   const superAdminSchoolId = tokenStorage.getSuperAdminSchoolId();
-  if (superAdminSchoolId && !config.headers['x-school-id']) {
-    config.headers['x-school-id'] = superAdminSchoolId;
+  if (superAdminSchoolId) {
+    const hasExplicitHeader =
+      typeof config.headers.get === 'function'
+        ? Boolean(config.headers.get('x-school-id'))
+        : Boolean(config.headers['x-school-id']);
+    if (!hasExplicitHeader) {
+      if (typeof config.headers.set === 'function') {
+        config.headers.set('x-school-id', superAdminSchoolId);
+      } else {
+        config.headers['x-school-id'] = superAdminSchoolId;
+      }
+    }
   }
   return config;
 });

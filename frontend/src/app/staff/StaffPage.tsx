@@ -23,6 +23,7 @@ import {
   StaffMember,
   SubjectItem,
 } from '@/types';
+import { LeadershipManageModal, LeadershipSummary } from './LeadershipManageModal';
 
 function isSecretaryAllowedClassName(name: string): boolean {
   const n = name.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -64,6 +65,7 @@ export const StaffPage: React.FC = () => {
 
   const [staffModal, setStaffModal] = useState(false);
   const [assignModal, setAssignModal] = useState(false);
+  const [leadershipModalRole, setLeadershipModalRole] = useState<'PRINCIPAL' | 'VICE_PRINCIPAL' | null>(null);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
   const [deletingStaff, setDeletingStaff] = useState<StaffMember | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -398,43 +400,9 @@ export const StaffPage: React.FC = () => {
                 Organizational Hierarchy
               </h3>
             </div>
-            {isSuperAdmin && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {!hierarchy.principal && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setNewRoleCode('PRINCIPAL');
-                      setDesignation('Principal');
-                      setSelectedSecretaryClassIds([]);
-                      setStaffModal(true);
-                      void loadAssignMetadataLazy();
-                    }}
-                  >
-                    <Plus size={14} /> Assign Principal
-                  </Button>
-                )}
-                {!hierarchy.vicePrincipal && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setNewRoleCode('VICE_PRINCIPAL');
-                      setDesignation('Vice Principal');
-                      setSelectedSecretaryClassIds([]);
-                      setStaffModal(true);
-                      void loadAssignMetadataLazy();
-                    }}
-                  >
-                    <Plus size={14} /> Assign Vice Principal
-                  </Button>
-                )}
-              </div>
-            )}
           </div>
 
-          {hierarchy.principal && (
+          {(hierarchy.principal || isSuperAdmin) && (
             <div
               style={{
                 padding: '10px 14px',
@@ -451,22 +419,37 @@ export const StaffPage: React.FC = () => {
             >
               <div>
                 <Badge variant="accent">Principal (Super Administrator)</Badge>{' '}
-                <strong style={{ marginLeft: 6 }}>{hierarchy.principal.user.fullName}</strong>{' '}
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  ({hierarchy.principal.employeeCode})
-                </span>
+                {hierarchy.principal ? (
+                  <>
+                    <strong style={{ marginLeft: 6 }}>{hierarchy.principal.user.fullName}</strong>{' '}
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                      ({hierarchy.principal.employeeCode})
+                    </span>
+                  </>
+                ) : (
+                  <span style={{ marginLeft: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                    Not assigned yet
+                  </span>
+                )}
               </div>
-              {hierarchy.principalDirectClasses?.length > 0 && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {hierarchy.principalDirectClasses.map((c) => (
-                    <Badge key={c.id} variant="primary">Direct: {c.name}</Badge>
-                  ))}
-                </div>
-              )}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {hierarchy.principalDirectClasses?.map((c) => (
+                  <Badge key={c.id} variant="primary">Direct: {c.name}</Badge>
+                ))}
+                {isSuperAdmin && (
+                  <Button
+                    size="sm"
+                    variant={hierarchy.principal ? 'outline' : 'accent'}
+                    onClick={() => setLeadershipModalRole('PRINCIPAL')}
+                  >
+                    {hierarchy.principal ? 'Manage / Assign Principal' : 'Assign Principal'}
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 
-          {hierarchy.vicePrincipal && (
+          {(hierarchy.vicePrincipal || isSuperAdmin) && (
             <div
               style={{
                 padding: '10px 14px',
@@ -484,12 +467,31 @@ export const StaffPage: React.FC = () => {
             >
               <div>
                 <Badge variant="primary">Vice Principal</Badge>{' '}
-                <strong style={{ marginLeft: 6 }}>{hierarchy.vicePrincipal.user.fullName}</strong>{' '}
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                  ({hierarchy.vicePrincipal.employeeCode}) — Reports to Principal
-                </span>
+                {hierarchy.vicePrincipal ? (
+                  <>
+                    <strong style={{ marginLeft: 6 }}>{hierarchy.vicePrincipal.user.fullName}</strong>{' '}
+                    <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                      ({hierarchy.vicePrincipal.employeeCode}) — Reports to Principal
+                    </span>
+                  </>
+                ) : (
+                  <span style={{ marginLeft: 6, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+                    Not assigned yet
+                  </span>
+                )}
               </div>
-              <Badge variant="default">LKG to Class 8 & Secretaries 1–3</Badge>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <Badge variant="default">LKG to Class 8 & Secretaries 1–3</Badge>
+                {isSuperAdmin && (
+                  <Button
+                    size="sm"
+                    variant={hierarchy.vicePrincipal ? 'outline' : 'accent'}
+                    onClick={() => setLeadershipModalRole('VICE_PRINCIPAL')}
+                  >
+                    {hierarchy.vicePrincipal ? 'Manage / Assign Vice Principal' : 'Assign Vice Principal'}
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 
@@ -937,6 +939,33 @@ export const StaffPage: React.FC = () => {
         onConfirm={handleDeleteStaff}
         onCancel={() => setDeletingStaff(null)}
       />
+
+      {isSuperAdmin && leadershipModalRole && (
+        <LeadershipManageModal
+          open={Boolean(leadershipModalRole)}
+          targetRole={leadershipModalRole}
+          currentLeader={(() => {
+            const target = leadershipModalRole === 'PRINCIPAL' ? hierarchy?.principal : hierarchy?.vicePrincipal;
+            if (!target) return null;
+            const summary: LeadershipSummary = {
+              id: target.id,
+              userId: target.userId ?? target.user.id,
+              employeeCode: target.employeeCode,
+              fullName: target.user.fullName,
+              phone: target.user.phone,
+              email: target.user.email,
+              designation: target.designation,
+              qualification: target.qualification,
+            };
+            return summary;
+          })()}
+          onClose={() => setLeadershipModalRole(null)}
+          onSuccess={async (pinInfo) => {
+            if (pinInfo) setCreatedPinBanner(pinInfo);
+            await loadData(true);
+          }}
+        />
+      )}
     </div>
   );
 };

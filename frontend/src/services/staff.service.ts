@@ -17,7 +17,8 @@ function getAuthCacheScope(): string {
       schoolId?: string | null;
       role?: string;
     };
-    return `${json.sub ?? 'u'}_${json.schoolId ?? 'global'}_${json.role ?? 'r'}`;
+    const schoolScope = tokenStorage.getSuperAdminSchoolId() ?? 'default';
+    return `${json.sub ?? 'u'}_${json.schoolId ?? schoolScope}_${json.role ?? 'r'}`;
   } catch {
     return token.slice(-16);
   }
