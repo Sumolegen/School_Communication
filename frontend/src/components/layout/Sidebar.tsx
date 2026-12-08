@@ -288,6 +288,7 @@ export const Sidebar: React.FC = () => {
                   <NavLink
                     key={item.to}
                     to={item.to}
+                    end={item.to === ROUTES.BILLING_DASHBOARD}
                     style={({ isActive }) => ({
                       display: 'flex',
                       alignItems: 'center',
