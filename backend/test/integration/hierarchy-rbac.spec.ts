@@ -573,4 +573,45 @@ describe('Staff Hierarchy, RBAC & Class Access Controls', () => {
     expect(permsGuard.canActivate(mockContext(principalUser))).toBe(true);
     jest.restoreAllMocks();
   });
+
+  it('allows only SUPER_ADMIN to create, update, or assign Principal and Vice Principal roles', async () => {
+    const prismaMock = {
+      staffProfile: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'stf-vp',
+          schoolId,
+          userId: 'usr-vp',
+          employeeCode: 'VP-001',
+          designation: 'Vice Principal',
+          isTeacher: false,
+          user: { id: 'usr-vp', phone: '9876543220', role: { code: RoleCode.VICE_PRINCIPAL } },
+        }),
+      },
+    } as unknown as PrismaService;
+    const auditMock = { log: jest.fn().mockResolvedValue(undefined) } as unknown as AuditLogsService;
+    const staffService = new StaffService(prismaMock, auditMock);
+
+    // Principal cannot create another Principal or a Vice Principal
+    await expect(
+      staffService.create(
+        {
+          fullName: 'New VP',
+          phone: '9999000011',
+          employeeCode: 'VP-002',
+          designation: 'Vice Principal',
+          roleCode: RoleCode.VICE_PRINCIPAL,
+        },
+        principalUser,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Principal cannot edit/delete Vice Principal or change a staff role
+    await expect(
+      staffService.update('stf-vp', { fullName: 'Updated VP' }, principalUser),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(staffService.remove('stf-vp', principalUser)).rejects.toThrow(ForbiddenException);
+    await expect(
+      staffService.update('stf-vp', { roleCode: RoleCode.TEACHER }, principalUser),
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

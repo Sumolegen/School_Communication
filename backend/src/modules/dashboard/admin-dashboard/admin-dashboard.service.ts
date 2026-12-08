@@ -81,6 +81,7 @@ export class AdminDashboardService {
       upcomingEvents,
       unreadNotificationsCount,
       classes,
+      principalStaff,
       vpStaff,
       secretaryStaffList,
       recentAuditLogs,
@@ -129,9 +130,22 @@ export class AdminDashboardService {
         },
       }),
       this.prisma.staffProfile.findFirst({
-        where: { schoolId, isActive: true, user: { isActive: true, role: { code: RoleCode.VICE_PRINCIPAL } } },
+        where: {
+          schoolId,
+          isActive: true,
+          user: { isActive: true, role: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } } },
+        },
+        orderBy: { createdAt: 'asc' },
         include: {
           user: { select: { id: true, fullName: true, phone: true, email: true } },
+        },
+      }),
+      this.prisma.staffProfile.findFirst({
+        where: { schoolId, isActive: true, user: { isActive: true, role: { code: RoleCode.VICE_PRINCIPAL } } },
+        orderBy: { createdAt: 'asc' },
+        include: {
+          user: { select: { id: true, fullName: true, phone: true, email: true } },
+          reportsTo: { include: { user: { select: { fullName: true } } } },
         },
       }),
       this.prisma.staffProfile.findMany({
@@ -206,6 +220,19 @@ export class AdminDashboardService {
       },
       classes: classStats,
       hierarchyOverview: {
+        principal: principalStaff
+          ? {
+              id: principalStaff.id,
+              userId: principalStaff.userId,
+              employeeCode: principalStaff.employeeCode,
+              fullName: principalStaff.user.fullName,
+              phone: principalStaff.user.phone,
+              email: principalStaff.user.email,
+              designation: principalStaff.designation,
+              qualification: principalStaff.qualification,
+              scopeLabel: 'Entire School (LKG to Class 12)',
+            }
+          : null,
         vicePrincipal: vpStaff
           ? {
               id: vpStaff.id,
@@ -213,7 +240,10 @@ export class AdminDashboardService {
               employeeCode: vpStaff.employeeCode,
               fullName: vpStaff.user.fullName,
               phone: vpStaff.user.phone,
+              email: vpStaff.user.email,
               designation: vpStaff.designation,
+              qualification: vpStaff.qualification,
+              reportsToName: vpStaff.reportsTo?.user?.fullName ?? null,
               scopeLabel: 'LKG to Class 8',
             }
           : null,

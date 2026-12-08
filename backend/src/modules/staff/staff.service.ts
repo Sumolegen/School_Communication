@@ -181,6 +181,15 @@ export class StaffService {
       throw new ForbiddenException('Cannot modify Platform Super Admin.');
     }
 
+    if (
+      (targetRole === RoleCode.PRINCIPAL ||
+        targetRole === RoleCode.SCHOOL_ADMIN ||
+        targetRole === RoleCode.VICE_PRINCIPAL) &&
+      user.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException('Only Platform Super Admin can manage Principal and Vice Principal accounts.');
+    }
+
     if (!isFullSchoolAdmin(user)) {
       throw new ForbiddenException(
         'Only Principal / School Admin is allowed to create or modify Teacher and Staff accounts and PINs.',
@@ -373,8 +382,13 @@ export class StaffService {
       );
     }
 
-    if (targetRoleCode === RoleCode.PRINCIPAL && user.role !== RoleCode.SUPER_ADMIN) {
-      throw new ForbiddenException('Only Platform Super Admin can create another Principal account.');
+    if (
+      (targetRoleCode === RoleCode.PRINCIPAL ||
+        targetRoleCode === RoleCode.SCHOOL_ADMIN ||
+        targetRoleCode === RoleCode.VICE_PRINCIPAL) &&
+      user.role !== RoleCode.SUPER_ADMIN
+    ) {
+      throw new ForbiddenException('Only Platform Super Admin can create or assign Principal and Vice Principal accounts.');
     }
 
     const cleanPhone = dto.phone.replace(/[\s\-+]/g, '');
@@ -496,6 +510,22 @@ export class StaffService {
 
     this.assertCanMutateTargetStaff(existing, user);
 
+    const existingRoleCode = (existing.user?.role?.code ?? RoleCode.TEACHER) as RoleCode;
+    const nextRoleCode = dto.roleCode ?? existingRoleCode;
+
+    if (dto.roleCode !== undefined) {
+      if (user.role !== RoleCode.SUPER_ADMIN) {
+        throw new ForbiddenException('Only Platform Super Admin can assign or change staff roles.');
+      }
+      if (
+        dto.roleCode === RoleCode.SUPER_ADMIN ||
+        dto.roleCode === RoleCode.PARENT ||
+        dto.roleCode === RoleCode.STUDENT
+      ) {
+        throw new BadRequestException(`Invalid role "${dto.roleCode}" for staff profile assignment.`);
+      }
+    }
+
     if (
       (dto.assignedClassIds !== undefined || dto.reportsToId !== undefined) &&
       !isFullSchoolAdmin(user)
@@ -526,8 +556,16 @@ export class StaffService {
       }
     }
 
+    const nextRoleRecord =
+      dto.roleCode !== undefined && dto.roleCode !== existingRoleCode
+        ? await this.prisma.role.findUnique({ where: { code: dto.roleCode } })
+        : null;
+    if (dto.roleCode !== undefined && dto.roleCode !== existingRoleCode && !nextRoleRecord) {
+      throw new BadRequestException(`Role "${dto.roleCode}" is not configured.`);
+    }
+
     if (dto.assignedClassIds !== undefined) {
-      if (existing.user.role.code !== RoleCode.SECRETARY) {
+      if (nextRoleCode !== RoleCode.SECRETARY) {
         throw new BadRequestException('Only Secretary Staff profiles may be assigned classes.');
       }
       if (dto.assignedClassIds.length > 0) {
@@ -551,12 +589,38 @@ export class StaffService {
       throw new ForbiddenException('You cannot deactivate your own active account.');
     }
 
+    let nextReportsToId = dto.reportsToId;
+    if (dto.roleCode !== undefined && dto.roleCode !== existingRoleCode) {
+      if (nextRoleCode === RoleCode.PRINCIPAL || nextRoleCode === RoleCode.SCHOOL_ADMIN) {
+        nextReportsToId = null;
+      } else if (nextRoleCode === RoleCode.VICE_PRINCIPAL && dto.reportsToId === undefined) {
+        const principalProfile = await this.prisma.staffProfile.findFirst({
+          where: {
+            schoolId,
+            isActive: true,
+            id: { not: id },
+            user: { isActive: true, role: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } } },
+          },
+          select: { id: true },
+        });
+        nextReportsToId = principalProfile?.id ?? null;
+      }
+    }
+
+    const nextIsTeacher =
+      dto.isTeacher !== undefined
+        ? dto.isTeacher
+        : dto.roleCode !== undefined && dto.roleCode !== existingRoleCode
+          ? nextRoleCode === RoleCode.TEACHER
+          : undefined;
+
     const updated = await this.prisma.$transaction(async (tx) => {
       if (
         dto.fullName !== undefined ||
         nextPhone !== undefined ||
         dto.email !== undefined ||
-        dto.isActive !== undefined
+        dto.isActive !== undefined ||
+        nextRoleRecord !== null
       ) {
         await tx.user.update({
           where: { id: existing.userId },
@@ -565,7 +629,14 @@ export class StaffService {
             ...(nextPhone !== undefined ? { phone: nextPhone } : {}),
             ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
             ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+            ...(nextRoleRecord ? { roleId: nextRoleRecord.id } : {}),
           },
+        });
+      }
+
+      if (existingRoleCode === RoleCode.SECRETARY && nextRoleCode !== RoleCode.SECRETARY) {
+        await tx.secretaryClassAssignment.deleteMany({
+          where: { schoolId, staffId: id },
         });
       }
 
@@ -588,9 +659,9 @@ export class StaffService {
           ...(nextCode !== undefined ? { employeeCode: nextCode } : {}),
           ...(dto.designation !== undefined ? { designation: dto.designation.trim() } : {}),
           ...(dto.qualification !== undefined ? { qualification: dto.qualification.trim() || null } : {}),
-          ...(dto.isTeacher !== undefined ? { isTeacher: dto.isTeacher } : {}),
+          ...(nextIsTeacher !== undefined ? { isTeacher: nextIsTeacher } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-          ...(dto.reportsToId !== undefined ? { reportsToId: dto.reportsToId } : {}),
+          ...(nextReportsToId !== undefined ? { reportsToId: nextReportsToId } : {}),
         },
         include: this.staffInclude(false),
       });

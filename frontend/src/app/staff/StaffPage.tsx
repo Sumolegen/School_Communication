@@ -34,6 +34,7 @@ export const StaffPage: React.FC = () => {
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
 
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const isPrincipal = isPrincipalOrAdmin(user?.role);
   const isVicePrincipal = user?.role === 'VICE_PRINCIPAL';
   const isParentOrStudent = user?.role === 'PARENT' || user?.role === 'STUDENT';
@@ -84,6 +85,7 @@ export const StaffPage: React.FC = () => {
   const [editPhone, setEditPhone] = useState('');
   const [editDesignation, setEditDesignation] = useState('');
   const [editQualification, setEditQualification] = useState('');
+  const [editRoleCode, setEditRoleCode] = useState<RoleCode>('TEACHER');
   const [editAssignedClassIds, setEditAssignedClassIds] = useState<string[]>([]);
 
   const [assignStaffId, setAssignStaffId] = useState('');
@@ -223,8 +225,13 @@ export const StaffPage: React.FC = () => {
 
   const canEditOrDeleteRow = (staff: StaffMember): boolean => {
     const targetRole = staff.roleCode ?? staff.user?.role?.code ?? 'TEACHER';
-    if (targetRole === 'PRINCIPAL' || targetRole === 'SCHOOL_ADMIN' || targetRole === 'SUPER_ADMIN') {
-      return isPrincipal && staff.userId !== user?.id;
+    if (
+      targetRole === 'PRINCIPAL' ||
+      targetRole === 'SCHOOL_ADMIN' ||
+      targetRole === 'VICE_PRINCIPAL' ||
+      targetRole === 'SUPER_ADMIN'
+    ) {
+      return isSuperAdmin && staff.userId !== user?.id;
     }
     if (isPrincipal) return canCreateOrEditTeachers;
     if (isVicePrincipal) return canCreateOrEditTeachers && targetRole === 'TEACHER';
@@ -232,12 +239,14 @@ export const StaffPage: React.FC = () => {
   };
 
   const openEditStaffModal = (staff: StaffMember) => {
+    const targetRole = (staff.roleCode ?? staff.user?.role?.code ?? 'TEACHER') as RoleCode;
     setEditingStaff(staff);
     setEditEmployeeCode(staff.employeeCode);
     setEditFullName(staff.user.fullName);
     setEditPhone(staff.user.phone ?? '');
     setEditDesignation(staff.designation);
     setEditQualification(staff.qualification ?? '');
+    setEditRoleCode(targetRole);
     setEditAssignedClassIds((staff.assignedClasses ?? []).map((c) => c.id));
     void loadAssignMetadataLazy();
   };
@@ -261,7 +270,10 @@ export const StaffPage: React.FC = () => {
     try {
       const codeChanged = trimmedCode !== editingStaff.employeeCode;
       const phoneChanged = Boolean(trimmedPhone && trimmedPhone !== (editingStaff.user.phone ?? ''));
-      const isSecretary = (editingStaff.roleCode ?? editingStaff.user?.role?.code) === 'SECRETARY';
+      const originalRole = (editingStaff.roleCode ?? editingStaff.user?.role?.code ?? 'TEACHER') as RoleCode;
+      const roleChanged = isSuperAdmin && editRoleCode !== originalRole;
+      const effectiveRole = roleChanged ? editRoleCode : originalRole;
+      const isSecretary = effectiveRole === 'SECRETARY';
 
       await staffService.updateStaff(editingStaff.id, {
         fullName: trimmedName,
@@ -269,6 +281,7 @@ export const StaffPage: React.FC = () => {
         qualification: trimmedQual,
         ...(codeChanged ? { employeeCode: trimmedCode } : {}),
         ...(phoneChanged ? { phone: trimmedPhone } : {}),
+        ...(roleChanged ? { roleCode: editRoleCode } : {}),
         ...(isPrincipal && isSecretary ? { assignedClassIds: editAssignedClassIds } : {}),
       });
 
@@ -378,11 +391,47 @@ export const StaffPage: React.FC = () => {
       {/* Organizational Hierarchy Overview */}
       {showHierarchyView && hierarchy && (
         <div className="card" style={{ marginBottom: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-            <GitBranch size={18} color="var(--brand-primary)" />
-            <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--brand-primary)' }}>
-              Organizational Hierarchy
-            </h3>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <GitBranch size={18} color="var(--brand-primary)" />
+              <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--brand-primary)' }}>
+                Organizational Hierarchy
+              </h3>
+            </div>
+            {isSuperAdmin && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {!hierarchy.principal && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setNewRoleCode('PRINCIPAL');
+                      setDesignation('Principal');
+                      setSelectedSecretaryClassIds([]);
+                      setStaffModal(true);
+                      void loadAssignMetadataLazy();
+                    }}
+                  >
+                    <Plus size={14} /> Assign Principal
+                  </Button>
+                )}
+                {!hierarchy.vicePrincipal && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setNewRoleCode('VICE_PRINCIPAL');
+                      setDesignation('Vice Principal');
+                      setSelectedSecretaryClassIds([]);
+                      setStaffModal(true);
+                      void loadAssignMetadataLazy();
+                    }}
+                  >
+                    <Plus size={14} /> Assign Vice Principal
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {hierarchy.principal && (
@@ -492,6 +541,7 @@ export const StaffPage: React.FC = () => {
             <option value="TEACHER">Teachers</option>
             {(isPrincipal || isVicePrincipal) && <option value="SECRETARY">Secretary Staff</option>}
             {isPrincipal && <option value="VICE_PRINCIPAL">Vice Principal</option>}
+            {isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
           </select>
         </div>
       )}
@@ -657,14 +707,16 @@ export const StaffPage: React.FC = () => {
                 onChange={(e) => {
                   const r = e.target.value as RoleCode;
                   setNewRoleCode(r);
-                  if (r === 'VICE_PRINCIPAL') setDesignation('Vice Principal');
+                  if (r === 'PRINCIPAL') setDesignation('Principal');
+                  else if (r === 'VICE_PRINCIPAL') setDesignation('Vice Principal');
                   else if (r === 'SECRETARY') setDesignation('Secretary Staff');
                   else setDesignation('Subject Teacher');
                 }}
               >
                 <option value="TEACHER">Teacher</option>
                 <option value="SECRETARY">Secretary Staff</option>
-                <option value="VICE_PRINCIPAL">Vice Principal</option>
+                {isSuperAdmin && <option value="VICE_PRINCIPAL">Vice Principal</option>}
+                {isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
               </select>
             </FormField>
           )}
@@ -831,7 +883,22 @@ export const StaffPage: React.FC = () => {
             </FormField>
           </div>
 
-          {isPrincipal && (editingStaff?.roleCode ?? editingStaff?.user?.role?.code) === 'SECRETARY' && (
+          {isSuperAdmin && (
+            <FormField label="Assigned Staff Role" required>
+              <select
+                className="select"
+                value={editRoleCode}
+                onChange={(e) => setEditRoleCode(e.target.value as RoleCode)}
+              >
+                <option value="PRINCIPAL">Principal</option>
+                <option value="VICE_PRINCIPAL">Vice Principal</option>
+                <option value="SECRETARY">Secretary Staff</option>
+                <option value="TEACHER">Teacher</option>
+              </select>
+            </FormField>
+          )}
+
+          {isPrincipal && (isSuperAdmin ? editRoleCode : (editingStaff?.roleCode ?? editingStaff?.user?.role?.code)) === 'SECRETARY' && (
             <div style={{ marginBottom: 14 }}>
               <div style={{ fontSize: '0.88rem', fontWeight: 600, marginBottom: 6 }}>
                 Assigned Classes (LKG to Class 10)

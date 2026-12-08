@@ -190,7 +190,35 @@ describe('Tenant Isolation & Ownership Enforcement', () => {
       },
       staffProfile: {
         count: jest.fn().mockResolvedValue(5),
-        findFirst: jest.fn().mockResolvedValue(null),
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'stf-prin-1',
+            userId: 'usr-prin-1',
+            employeeCode: 'PRIN-001',
+            designation: 'Principal',
+            qualification: 'Ph.D.',
+            user: {
+              id: 'usr-prin-1',
+              fullName: 'Dr. Sumathi',
+              phone: '9876543210',
+              email: 'principal@demo.edu',
+            },
+          })
+          .mockResolvedValueOnce({
+            id: 'stf-vp-1',
+            userId: 'usr-vp-1',
+            employeeCode: 'VP-001',
+            designation: 'Vice Principal',
+            qualification: 'M.Ed.',
+            user: {
+              id: 'usr-vp-1',
+              fullName: 'Rajesh Menon',
+              phone: '9876543220',
+              email: 'vp@demo.edu',
+            },
+            reportsTo: { user: { fullName: 'Dr. Sumathi' } },
+          }),
         findMany: jest.fn().mockResolvedValue([]),
       },
       schoolClass: {
@@ -245,7 +273,27 @@ describe('Tenant Isolation & Ownership Enforcement', () => {
         unreadNotificationsCount: 2,
       },
       hierarchyOverview: {
-        vicePrincipal: null,
+        principal: {
+          id: 'stf-prin-1',
+          userId: 'usr-prin-1',
+          employeeCode: 'PRIN-001',
+          fullName: 'Dr. Sumathi',
+          phone: '9876543210',
+          email: 'principal@demo.edu',
+          designation: 'Principal',
+          qualification: 'Ph.D.',
+        },
+        vicePrincipal: {
+          id: 'stf-vp-1',
+          userId: 'usr-vp-1',
+          employeeCode: 'VP-001',
+          fullName: 'Rajesh Menon',
+          phone: '9876543220',
+          email: 'vp@demo.edu',
+          designation: 'Vice Principal',
+          qualification: 'M.Ed.',
+          reportsToName: 'Dr. Sumathi',
+        },
         secretaries: [],
       },
     });

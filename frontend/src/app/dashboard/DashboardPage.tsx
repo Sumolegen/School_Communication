@@ -27,6 +27,7 @@ import { dashboardService } from '@/services/dashboard.service';
 import { schoolService } from '@/services/school.service';
 import { AcademicYear, DashboardSummaryResponse } from '@/types';
 import { formatDate } from '@/utils';
+import { LeadershipManageModal, LeadershipSummary } from './LeadershipManageModal';
 import { SuperAdminSchoolConsole } from './SuperAdminSchoolConsole';
 
 export const DashboardPage: React.FC = () => {
@@ -35,6 +36,8 @@ export const DashboardPage: React.FC = () => {
   const [currentAcademicYear, setCurrentAcademicYear] = useState<AcademicYear | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [leadershipModalRole, setLeadershipModalRole] = useState<'PRINCIPAL' | 'VICE_PRINCIPAL' | null>(null);
+  const [createdLeaderPin, setCreatedLeaderPin] = useState<{ name: string; phone: string; pin: string } | null>(null);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -72,9 +75,36 @@ export const DashboardPage: React.FC = () => {
   if (isPrincipalOrAdmin(user.role) || user.role === 'VICE_PRINCIPAL') {
     const isSuperAdmin = user.role === 'SUPER_ADMIN';
     const isVicePrincipal = user.role === 'VICE_PRINCIPAL';
-    const vpInfo = data.hierarchyOverview?.vicePrincipal;
+    const principalInfo = data.hierarchyOverview?.principal ?? null;
+    const vpInfo = data.hierarchyOverview?.vicePrincipal ?? null;
     const secretaries = data.hierarchyOverview?.secretaries ?? [];
     const pm = data.platformMetrics;
+
+    const leadershipCards: Array<{
+      role: 'PRINCIPAL' | 'VICE_PRINCIPAL';
+      title: string;
+      scopeText: string;
+      info: LeadershipSummary | null;
+      reportsToText?: string;
+    }> = [
+      {
+        role: 'PRINCIPAL',
+        title: 'Principal',
+        scopeText: principalInfo?.scopeLabel ?? 'Entire School (LKG to Class 12)',
+        info: principalInfo,
+      },
+      {
+        role: 'VICE_PRINCIPAL',
+        title: 'Vice Principal',
+        scopeText: vpInfo?.scopeLabel ?? 'LKG to Class 8 Admin',
+        info: vpInfo,
+        reportsToText: vpInfo
+          ? vpInfo.reportsToName
+            ? `Reports to ${vpInfo.reportsToName}`
+            : 'Reports to Principal'
+          : undefined,
+      },
+    ];
 
     return (
       <div>
@@ -135,15 +165,42 @@ export const DashboardPage: React.FC = () => {
         </div>
 
         {/* Staff Hierarchy & Secretary Monitoring Overview */}
+        {createdLeaderPin && (
+          <div
+            className="card"
+            style={{
+              marginTop: 16,
+              borderLeft: '4px solid var(--brand-accent)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              <strong>Temporary Login PIN Generated for {createdLeaderPin.name}:</strong>{' '}
+              <span>
+                Mobile: <code>{createdLeaderPin.phone}</code> • Temporary PIN: <code>{createdLeaderPin.pin}</code>
+              </span>
+            </div>
+            <Button size="sm" variant="outline" onClick={() => setCreatedLeaderPin(null)}>
+              Dismiss
+            </Button>
+          </div>
+        )}
+
         <div className="card" style={{ marginTop: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <ShieldCheck size={18} color="var(--brand-primary)" />
               <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--brand-primary)' }}>
-                {isVicePrincipal ? 'Monitored Secretary Staff (1, 2 & 3)' : 'Vice Principal & Secretary Staff Overview'}
+                {isVicePrincipal
+                  ? 'Monitored Secretary Staff (1, 2 & 3)'
+                  : 'Principal, Vice Principal & Secretary Staff Overview'}
               </h3>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <Link to={ROUTES.AUDIT_LOGS}>
                 <Button size="sm" variant="outline">Activity Logs</Button>
               </Link>
@@ -156,27 +213,61 @@ export const DashboardPage: React.FC = () => {
           </div>
 
           {!isVicePrincipal && (
-            <div
-              style={{
-                padding: '10px 14px',
-                borderRadius: 8,
-                background: 'var(--bg-muted)',
-                marginBottom: 12,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 8,
-              }}
-            >
-              <div>
-                <strong>Vice Principal:</strong>{' '}
-                {vpInfo ? `${vpInfo.fullName} (${vpInfo.employeeCode})` : 'Not assigned yet'}
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <Badge variant="primary">LKG to Class 8 Admin</Badge>
-                <Badge variant="accent">Class 11 & 12: Direct Principal Control</Badge>
-              </div>
+            <div className="grid-2" style={{ marginBottom: 14 }}>
+              {leadershipCards.map((card) => (
+                <div
+                  key={card.role}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: 'var(--bg-muted)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Badge variant={card.role === 'PRINCIPAL' ? 'accent' : 'primary'}>{card.title}</Badge>
+                      <Badge variant="default">{card.scopeText}</Badge>
+                    </div>
+                    {isSuperAdmin && (
+                      <Button
+                        size="sm"
+                        variant={card.info ? 'outline' : 'accent'}
+                        onClick={() => setLeadershipModalRole(card.role)}
+                      >
+                        {card.info ? 'Manage / Assign' : `Assign ${card.title}`}
+                      </Button>
+                    )}
+                  </div>
+
+                  {card.info ? (
+                    <div style={{ fontSize: '0.86rem', display: 'flex', flexDirection: 'column', gap: 3, marginTop: 2 }}>
+                      <div>
+                        <strong>{card.info.fullName}</strong>{' '}
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                          ({card.info.employeeCode})
+                        </span>
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                        {card.info.designation}
+                        {card.info.qualification ? ` • ${card.info.qualification}` : ''}
+                        {card.reportsToText ? ` • ${card.reportsToText}` : ''}
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
+                        Mobile: {card.info.phone ?? '—'}
+                        {card.info.email ? ` • Email: ${card.info.email}` : ''}
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ color: 'var(--text-muted)', fontSize: '0.86rem', marginTop: 4 }}>
+                      Not assigned yet
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
@@ -311,6 +402,19 @@ export const DashboardPage: React.FC = () => {
             </div>
             <SuperAdminSchoolConsole schools={data.schools ?? []} onRefresh={handleSuperAdminRefresh} />
           </div>
+        )}
+
+        {isSuperAdmin && leadershipModalRole && (
+          <LeadershipManageModal
+            open={Boolean(leadershipModalRole)}
+            targetRole={leadershipModalRole}
+            currentLeader={leadershipModalRole === 'PRINCIPAL' ? principalInfo : vpInfo}
+            onClose={() => setLeadershipModalRole(null)}
+            onSuccess={async (pinInfo) => {
+              if (pinInfo) setCreatedLeaderPin(pinInfo);
+              await loadDashboard();
+            }}
+          />
         )}
       </div>
     );

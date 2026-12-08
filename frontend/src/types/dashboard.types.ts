@@ -45,13 +45,27 @@ export interface DashboardSummaryResponse {
   };
   classes?: SchoolClass[];
   hierarchyOverview?: {
+    principal?: {
+      id: string;
+      userId: string;
+      employeeCode: string;
+      fullName: string;
+      phone?: string;
+      email?: string | null;
+      designation: string;
+      qualification?: string | null;
+      scopeLabel: string;
+    } | null;
     vicePrincipal?: {
       id: string;
       userId: string;
       employeeCode: string;
       fullName: string;
       phone?: string;
+      email?: string | null;
       designation: string;
+      qualification?: string | null;
+      reportsToName?: string | null;
       scopeLabel: string;
     } | null;
     secretaries: SecretaryOverviewItem[];

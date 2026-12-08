@@ -71,6 +71,10 @@ export class UpdateStaffDto {
   qualification?: string;
 
   @IsOptional()
+  @IsEnum(RoleCode)
+  roleCode?: RoleCode;
+
+  @IsOptional()
   @IsUUID()
   reportsToId?: string | null;
 

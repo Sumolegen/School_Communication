@@ -138,6 +138,7 @@ export const staffService = {
       email?: string;
       designation?: string;
       qualification?: string;
+      roleCode?: RoleCode;
       reportsToId?: string | null;
       assignedClassIds?: string[];
       isTeacher?: boolean;
