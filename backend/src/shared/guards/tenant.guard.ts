@@ -41,7 +41,7 @@ export class TenantGuard implements CanActivate {
     if (user.role === RoleCode.SUPER_ADMIN) {
       const rawSchoolHeader = request.headers?.['x-school-id'];
       const headerSchoolId = Array.isArray(rawSchoolHeader) ? rawSchoolHeader[0] : rawSchoolHeader;
-      if (!user.schoolId && typeof headerSchoolId === 'string' && UUID_REGEX.test(headerSchoolId.trim())) {
+      if (typeof headerSchoolId === 'string' && UUID_REGEX.test(headerSchoolId.trim())) {
         user.schoolId = headerSchoolId.trim();
       }
       if (allowCrossTenant) {

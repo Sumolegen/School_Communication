@@ -52,7 +52,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (cacheEnabled) {
       const cached = jwtAuthCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        return cached.user;
+        return { ...cached.user };
       }
 
       const existingInFlight = inFlightJwtValidations.get(cacheKey);
