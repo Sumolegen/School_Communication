@@ -31,4 +31,11 @@ export const ROUTES = {
   STUDENTS: '/students',
   STAFF: '/staff',
   PROFILE: '/profile',
+  BILLING_DASHBOARD: '/billing',
+  BILLING_FEE_STRUCTURE: '/billing/fee-structure',
+  BILLING_STUDENT_FEES: '/billing/student-fees',
+  BILLING_COLLECTION: '/billing/collection',
+  BILLING_PAYMENT_HISTORY: '/billing/payment-history',
+  BILLING_OUTSTANDING: '/billing/outstanding',
+  BILLING_REPORTS: '/billing/reports',
 } as const;

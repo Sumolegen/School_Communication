@@ -49,6 +49,9 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
   { code: 'MARKS_ENTER', module: 'academics', description: 'Enter exam marks and academic updates' },
   { code: 'MARKS_VIEW', module: 'academics', description: 'View exam marks and report cards' },
   { code: 'ANALYTICS_VIEW', module: 'analytics', description: 'View authorized analytics dashboards and charts' },
+  { code: 'BILLING_VIEW', module: 'billing', description: 'View authorized billing dashboards, student fees, and payment history' },
+  { code: 'BILLING_MANAGE', module: 'billing', description: 'Manage fee structures, student fee records, and manual payment entries' },
+  { code: 'BILLING_REPORT_VIEW', module: 'billing', description: 'View financial collection and outstanding fee reports' },
 ];
 
 const SCHOOL_PRINCIPAL_PERMISSIONS = PERMISSIONS.filter((p) => p.code !== 'PLATFORM_SCHOOL_MANAGE').map((p) => p.code);
@@ -81,6 +84,9 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'EXAM_MANAGE',
     'MARKS_VIEW',
     'ANALYTICS_VIEW',
+    'BILLING_VIEW',
+    'BILLING_MANAGE',
+    'BILLING_REPORT_VIEW',
   ],
   SECRETARY: [
     'STUDENT_VIEW',
@@ -92,6 +98,9 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'MARKS_VIEW',
     'ANALYTICS_VIEW',
     'MESSAGE_SEND',
+    'BILLING_VIEW',
+    'BILLING_MANAGE',
+    'BILLING_REPORT_VIEW',
   ],
   TEACHER: [
     'STUDENT_VIEW',
@@ -115,6 +124,7 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'TIMETABLE_VIEW',
     'MARKS_VIEW',
     'ANALYTICS_VIEW',
+    'BILLING_VIEW',
   ],
   STUDENT: [
     'STUDENT_VIEW',

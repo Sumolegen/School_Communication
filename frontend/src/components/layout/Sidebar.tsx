@@ -10,11 +10,16 @@ import {
   Calendar,
   CheckSquare,
   Clock,
+  CreditCard,
+  FileSpreadsheet,
   FileText,
   FolderKanban,
   GraduationCap,
+  History,
   Home,
   Image,
+  IndianRupee,
+  Layers,
   Megaphone,
   MessageSquare,
   ShieldCheck,
@@ -24,12 +29,12 @@ import {
   Users,
 } from 'lucide-react';
 import { ROUTES } from '@/constants';
-import { useAuth } from '@/hooks';
+import { useAuth, usePermissions } from '@/hooks';
 import { RoleCode } from '@/types';
 
 interface NavGroup {
   heading: string;
-  items: Array<{ label: string; to: string; icon: React.ReactNode; roles?: RoleCode[] }>;
+  items: Array<{ label: string; to: string; icon: React.ReactNode; roles?: RoleCode[]; permission?: string }>;
 }
 
 const NAV_GROUPS: NavGroup[] = [
@@ -149,10 +154,65 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Attendance Analytics', to: ROUTES.ANALYTICS_ATTENDANCE, icon: <BarChart3 size={18} /> },
     ],
   },
+  {
+    heading: 'Billing & Fees',
+    items: [
+      {
+        label: 'Billing Dashboard',
+        to: ROUTES.BILLING_DASHBOARD,
+        icon: <IndianRupee size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        permission: 'BILLING_VIEW',
+      },
+      {
+        label: 'Fee Structure',
+        to: ROUTES.BILLING_FEE_STRUCTURE,
+        icon: <Layers size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        permission: 'BILLING_VIEW',
+      },
+      {
+        label: 'Fee Collection',
+        to: ROUTES.BILLING_COLLECTION,
+        icon: <CreditCard size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        permission: 'BILLING_MANAGE',
+      },
+      {
+        label: 'Student Fee Details',
+        to: ROUTES.BILLING_STUDENT_FEES,
+        icon: <Users size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'PARENT'],
+        permission: 'BILLING_VIEW',
+      },
+      {
+        label: 'Payment History',
+        to: ROUTES.BILLING_PAYMENT_HISTORY,
+        icon: <History size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY', 'PARENT'],
+        permission: 'BILLING_VIEW',
+      },
+      {
+        label: 'Outstanding Fees',
+        to: ROUTES.BILLING_OUTSTANDING,
+        icon: <AlertTriangle size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        permission: 'BILLING_VIEW',
+      },
+      {
+        label: 'Fee Reports',
+        to: ROUTES.BILLING_REPORTS,
+        icon: <FileSpreadsheet size={18} />,
+        roles: ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN', 'VICE_PRINCIPAL', 'SECRETARY'],
+        permission: 'BILLING_REPORT_VIEW',
+      },
+    ],
+  },
 ];
 
 export const Sidebar: React.FC = () => {
   const { user, school } = useAuth();
+  const { hasPermission } = usePermissions();
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimerRef = useRef<number | null>(null);
 
@@ -203,7 +263,11 @@ export const Sidebar: React.FC = () => {
         style={{ flex: 1, overflowY: 'auto', padding: '12px 10px 24px' }}
       >
         {NAV_GROUPS.map((group) => {
-          const visibleItems = group.items.filter((item) => !item.roles || item.roles.includes(user.role));
+          const visibleItems = group.items.filter(
+            (item) =>
+              (!item.roles || item.roles.includes(user.role)) &&
+              (!item.permission || hasPermission(item.permission)),
+          );
           if (visibleItems.length === 0) return null;
           if (user.role === 'SUPER_ADMIN' && group.heading !== 'Overview') {
             return null;

@@ -1,0 +1,426 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, UserCheck } from 'lucide-react';
+import { EmptyState } from '@/components/cards/EmptyState';
+import { ErrorState } from '@/components/cards/ErrorState';
+import { LoadingState } from '@/components/cards/LoadingState';
+import { Button } from '@/components/common/Button';
+import { Modal } from '@/components/modals/Modal';
+import { PageHeader } from '@/components/navigation/PageHeader';
+import { useAuth, useNotifications, usePermissions } from '@/hooks';
+import { getApiErrorMessage } from '@/services/api';
+import { authService } from '@/services/auth.service';
+import { schoolService } from '@/services/school.service';
+import { studentsService } from '@/services/students.service';
+import { AcademicYear, StudentRecord } from '@/types';
+import { BillingSummary } from '../components/BillingSummary';
+import { FeeReceipt } from '../components/FeeReceipt';
+import { FeeRecordForm } from '../components/FeeRecordForm';
+import { PaymentHistoryTable } from '../components/PaymentHistoryTable';
+import { PaymentRecordForm } from '../components/PaymentRecordForm';
+import { PaymentStatusBadge } from '../components/PaymentStatusBadge';
+import { StudentFeeTable } from '../components/StudentFeeTable';
+import { billingApi } from '../services/billing.api';
+import {
+  CreateFeeRecordPayload,
+  FeeReceiptData,
+  FeeRecordItem,
+  FeeStructureItem,
+  PaymentAuditRecordItem,
+  PaymentRecordItem,
+  RecordPaymentPayload,
+  StudentFeeDetailsResponse,
+  UpdateFeeRecordPayload,
+  UpdatePaymentPayload,
+} from '../types/billing.types';
+import { formatCurrency, PAYMENT_METHOD_LABELS } from '../utils/billing.utils';
+import { PaymentDateTime } from '../components/PaymentDateTime';
+
+export const StudentFeeDetails: React.FC = () => {
+  const { user, activeStudent } = useAuth();
+  const { showToast } = useNotifications();
+  const { hasPermission } = usePermissions();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const isParent = user?.role === 'PARENT';
+  const canManage = !isParent && hasPermission('BILLING_MANAGE');
+
+  const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(
+    searchParams.get('studentId') ?? (isParent ? activeStudent?.id ?? '' : ''),
+  );
+  const [details, setDetails] = useState<StudentFeeDetailsResponse | null>(null);
+  const [feeStructures, setFeeStructures] = useState<FeeStructureItem[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
+
+  const [loadingList, setLoadingList] = useState(true);
+  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [feeModalOpen, setFeeModalOpen] = useState(false);
+  const [editingFeeRecord, setEditingFeeRecord] = useState<FeeRecordItem | null>(null);
+  const [collectingForRecord, setCollectingForRecord] = useState<FeeRecordItem | null>(null);
+  const [editingPayment, setEditingPayment] = useState<PaymentRecordItem | null>(null);
+  const [receipt, setReceipt] = useState<FeeReceiptData | null>(null);
+  const [auditModalData, setAuditModalData] = useState<{
+    receiptNumber: string;
+    auditRecords: PaymentAuditRecordItem[];
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadSelectorData = async () => {
+      setLoadingList(true);
+      setError(null);
+      try {
+        if (isParent) {
+          const children = await authService.getMyStudents();
+          if (!active) return;
+          setStudents(children);
+          if (!selectedStudentId && children.length > 0) {
+            setSelectedStudentId(activeStudent?.id ?? children[0].id);
+          }
+        } else {
+          const [stuRes, fsRes, ayRes] = await Promise.all([
+            studentsService.listStudents({ limit: 200 }),
+            billingApi.listFeeStructures({ isActive: 'true' }),
+            schoolService.listAcademicYears(),
+          ]);
+          if (!active) return;
+          setStudents(stuRes.items);
+          setFeeStructures(fsRes);
+          setAcademicYears(ayRes);
+          if (!selectedStudentId && stuRes.items.length > 0) {
+            setSelectedStudentId(stuRes.items[0].id);
+          }
+        }
+      } catch (err) {
+        if (active) setError(getApiErrorMessage(err, 'Unable to load students for billing.'));
+      } finally {
+        if (active) setLoadingList(false);
+      }
+    };
+    void loadSelectorData();
+    return () => {
+      active = false;
+    };
+  }, [isParent, activeStudent?.id]);
+
+  const loadStudentDetails = useCallback(async (stuId: string) => {
+    if (!stuId) {
+      setDetails(null);
+      return;
+    }
+    setLoadingDetails(true);
+    setError(null);
+    try {
+      const res = await billingApi.getStudentFeeDetails(stuId);
+      setDetails(res);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Unable to load student fee details.'));
+      setDetails(null);
+    } finally {
+      setLoadingDetails(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedStudentId) {
+      void loadStudentDetails(selectedStudentId);
+    }
+  }, [selectedStudentId, loadStudentDetails]);
+
+  const handleSelectStudent = (stuId: string) => {
+    setSelectedStudentId(stuId);
+    if (stuId) {
+      setSearchParams({ studentId: stuId }, { replace: true });
+    }
+  };
+
+  const handleCreateFee = async (payload: CreateFeeRecordPayload) => {
+    await billingApi.createFeeRecord(payload);
+    showToast('success', 'Student fee record added.');
+    setFeeModalOpen(false);
+    await loadStudentDetails(selectedStudentId);
+  };
+
+  const handleUpdateFee = async (id: string, payload: UpdateFeeRecordPayload) => {
+    await billingApi.updateFeeRecord(id, payload);
+    showToast('success', 'Student fee record updated.');
+    setEditingFeeRecord(null);
+    setFeeModalOpen(false);
+    await loadStudentDetails(selectedStudentId);
+  };
+
+  const handleRecordPayment = async (payload: RecordPaymentPayload) => {
+    const res = await billingApi.recordPayment(payload);
+    showToast('success', `Payment ${res.payment.receiptNumber} recorded at ${res.payment.paymentDate} ${res.payment.paymentTime}.`);
+    setCollectingForRecord(null);
+    await loadStudentDetails(selectedStudentId);
+    const fullReceipt = await billingApi.getReceipt(res.payment.id);
+    setReceipt(fullReceipt);
+  };
+
+  const handleUpdatePayment = async (paymentId: string, payload: UpdatePaymentPayload) => {
+    await billingApi.updatePayment(paymentId, payload);
+    showToast('success', 'Payment adjusted with audit trail preserved.');
+    setEditingPayment(null);
+    await loadStudentDetails(selectedStudentId);
+  };
+
+  const handleViewReceipt = async (payment: PaymentRecordItem) => {
+    try {
+      const fullReceipt = await billingApi.getReceipt(payment.id);
+      setReceipt(fullReceipt);
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  const handleViewAudit = async (payment: PaymentRecordItem) => {
+    try {
+      const res = await billingApi.getPaymentAuditHistory(payment.id);
+      setAuditModalData({ receiptNumber: res.payment.receiptNumber, auditRecords: res.auditRecords });
+    } catch (err) {
+      showToast('error', getApiErrorMessage(err));
+    }
+  };
+
+  return (
+    <div>
+      <PageHeader
+        title={isParent ? 'Child Fee Details & Payments' : 'Student Fee Details'}
+        subtitle={
+          isParent
+            ? 'View your linked child fee summary, installment balances, and payment receipts'
+            : 'Complete fee ledger, installment payments, and adjustment audit trail per student'
+        }
+        actions={
+          canManage && selectedStudentId ? (
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                setEditingFeeRecord(null);
+                setFeeModalOpen(true);
+              }}
+            >
+              <Plus size={16} /> Add Student Fee
+            </Button>
+          ) : undefined
+        }
+      />
+
+      <div className="card no-print" style={{ marginBottom: 16, padding: 16 }}>
+        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
+          {isParent ? 'Select Linked Child' : 'Select Student'}
+        </label>
+        <select
+          className="select"
+          value={selectedStudentId}
+          onChange={(e) => handleSelectStudent(e.target.value)}
+          disabled={loadingList}
+        >
+          <option value="">Choose a student...</option>
+          {students.map((stu) => (
+            <option key={stu.id} value={stu.id}>
+              {stu.fullName} ({stu.admissionNo}) — {stu.section?.schoolClass?.name ?? ''} {stu.section?.name ?? ''}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {loadingList || loadingDetails ? (
+        <LoadingState message="Loading student fee details..." />
+      ) : error ? (
+        <ErrorState message={error} onRetry={() => loadStudentDetails(selectedStudentId)} />
+      ) : !details ? (
+        <EmptyState
+          title="No student selected"
+          description="Select an authorized student above to inspect fee balances and payment history."
+        />
+      ) : (
+        <>
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 10,
+                    background: 'var(--brand-primary-soft)',
+                    color: 'var(--brand-primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <UserCheck size={22} />
+                </div>
+                <div>
+                  <h2 style={{ margin: 0, fontSize: '1.15rem', color: 'var(--brand-primary)' }}>
+                    {details.student.fullName}
+                  </h2>
+                  <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                    Adm No: <strong>{details.student.admissionNo}</strong> • {details.student.section.schoolClass.name}{' '}
+                    - {details.student.section.name} • {details.student.academicYear.name}
+                  </div>
+                </div>
+              </div>
+              <PaymentStatusBadge status={details.summary.paymentStatus} />
+            </div>
+          </div>
+
+          <BillingSummary
+            totalFinalFees={details.summary.finalFeeAmount}
+            totalCollected={details.summary.amountPaid}
+            totalPendingBalance={Math.max(0, details.summary.balanceAmount)}
+            overpaidAmount={details.summary.balanceAmount < 0 ? Math.abs(details.summary.balanceAmount) : 0}
+            totalRecords={details.summary.totalFeeRecords}
+            paymentCount={details.summary.totalPaymentsCount}
+          />
+
+          <h3 style={{ margin: '0 0 10px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
+            Fee Records Breakdown
+          </h3>
+          <div style={{ marginBottom: 24 }}>
+            <StudentFeeTable
+              rows={details.feeRecords}
+              canManage={canManage}
+              onRecordPayment={(rec) => setCollectingForRecord(rec)}
+              onEditRecord={(rec) => {
+                setEditingFeeRecord(rec);
+                setFeeModalOpen(true);
+              }}
+            />
+          </div>
+
+          <h3 style={{ margin: '0 0 10px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
+            Student Payment History (IST)
+          </h3>
+          <PaymentHistoryTable
+            rows={details.payments}
+            canManage={canManage}
+            showAuditAction={!isParent}
+            onViewReceipt={handleViewReceipt}
+            onEditPayment={canManage ? (p) => setEditingPayment(p) : undefined}
+            onViewAudit={!isParent ? handleViewAudit : undefined}
+          />
+        </>
+      )}
+
+      <Modal
+        open={feeModalOpen}
+        title={editingFeeRecord ? 'Edit Student Fee Record' : 'Create Student Fee Record'}
+        onClose={() => {
+          setFeeModalOpen(false);
+          setEditingFeeRecord(null);
+        }}
+      >
+        <FeeRecordForm
+          existingRecord={editingFeeRecord}
+          students={students}
+          feeStructures={feeStructures}
+          academicYears={academicYears}
+          defaultStudentId={selectedStudentId}
+          onSubmitCreate={handleCreateFee}
+          onSubmitUpdate={handleUpdateFee}
+          onCancel={() => {
+            setFeeModalOpen(false);
+            setEditingFeeRecord(null);
+          }}
+        />
+      </Modal>
+
+      <Modal
+        open={Boolean(collectingForRecord)}
+        title="Record Manual Payment"
+        onClose={() => setCollectingForRecord(null)}
+      >
+        {collectingForRecord && (
+          <PaymentRecordForm
+            feeRecord={collectingForRecord}
+            onRecordPayment={handleRecordPayment}
+            onCancel={() => setCollectingForRecord(null)}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(editingPayment)}
+        title="Modify / Adjust Payment Entry"
+        onClose={() => setEditingPayment(null)}
+      >
+        {editingPayment && (
+          <PaymentRecordForm
+            existingPayment={editingPayment}
+            onUpdatePayment={handleUpdatePayment}
+            onCancel={() => setEditingPayment(null)}
+          />
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(receipt)}
+        title={receipt ? `Fee Receipt — ${receipt.receiptNumber}` : 'Fee Receipt'}
+        onClose={() => setReceipt(null)}
+        maxWidth={720}
+      >
+        {receipt && <FeeReceipt receipt={receipt} onClose={() => setReceipt(null)} />}
+      </Modal>
+
+      <Modal
+        open={Boolean(auditModalData)}
+        title={auditModalData ? `Audit History — ${auditModalData.receiptNumber}` : 'Payment Audit History'}
+        onClose={() => setAuditModalData(null)}
+        maxWidth={680}
+      >
+        {auditModalData && (
+          auditModalData.auditRecords.length === 0 ? (
+            <EmptyState
+              title="No modifications recorded"
+              description="This payment matches its original manual counter entry."
+            />
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {auditModalData.auditRecords.map((a) => (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: 12,
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 'var(--radius-sm)',
+                    fontSize: '0.86rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, flexWrap: 'wrap', gap: 8 }}>
+                    <strong>Modified by {a.modifiedBy?.fullName ?? 'Staff'}</strong>
+                    <PaymentDateTime
+                      timestamp={a.modifiedAt}
+                      storedDate={a.modificationDate}
+                      storedTime={a.modificationTime}
+                      inline
+                      showZoneLabel
+                    />
+                  </div>
+                  <div>
+                    Amount: <strong>{formatCurrency(a.previousAmount)}</strong> →{' '}
+                    <strong>{formatCurrency(a.updatedAmount)}</strong>
+                  </div>
+                  <div>
+                    Method: <strong>{PAYMENT_METHOD_LABELS[a.previousPaymentMethod]}</strong> →{' '}
+                    <strong>{PAYMENT_METHOD_LABELS[a.updatedPaymentMethod]}</strong>
+                  </div>
+                  <div style={{ marginTop: 4, color: 'var(--text-secondary)' }}>
+                    Reason: <em>{a.reason}</em>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        )}
+      </Modal>
+    </div>
+  );
+};

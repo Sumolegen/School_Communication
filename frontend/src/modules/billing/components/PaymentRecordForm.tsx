@@ -1,0 +1,289 @@
+import React, { useState } from 'react';
+import { Clock, Info } from 'lucide-react';
+import { Button } from '@/components/common/Button';
+import { FormField } from '@/components/forms/FormField';
+import {
+  FeeRecordItem,
+  PaymentMethod,
+  PaymentRecordItem,
+  RecordPaymentPayload,
+  UpdatePaymentPayload,
+} from '../types/billing.types';
+import { formatCurrency } from '../utils/billing.utils';
+import { PaymentDateTime } from './PaymentDateTime';
+
+interface PaymentRecordFormProps {
+  feeRecord?: FeeRecordItem | null;
+  existingPayment?: PaymentRecordItem | null;
+  onRecordPayment?: (payload: RecordPaymentPayload) => Promise<void>;
+  onUpdatePayment?: (paymentId: string, payload: UpdatePaymentPayload) => Promise<void>;
+  onCancel: () => void;
+}
+
+export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
+  feeRecord,
+  existingPayment,
+  onRecordPayment,
+  onUpdatePayment,
+  onCancel,
+}) => {
+  const isEditing = Boolean(existingPayment);
+  const initialAmount = existingPayment
+    ? String(existingPayment.amountPaid)
+    : feeRecord && feeRecord.balanceAmount > 0
+      ? String(feeRecord.balanceAmount)
+      : '';
+
+  const [amountPaid, setAmountPaid] = useState(initialAmount);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    existingPayment?.paymentMethod ?? 'CASH',
+  );
+  const [referenceNumber, setReferenceNumber] = useState(existingPayment?.referenceNumber ?? '');
+  const [remarks, setRemarks] = useState(existingPayment?.remarks ?? '');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const amountNum = Number(amountPaid || 0);
+  const remainingAfterPayment =
+    !isEditing && feeRecord ? feeRecord.balanceAmount - (Number.isFinite(amountNum) ? amountNum : 0) : null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+      setError('Payment amount must be greater than zero.');
+      return;
+    }
+
+    if (isEditing && reason.trim().length < 3) {
+      setError('Please enter a clear Reason for Modification (at least 3 characters).');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (isEditing && existingPayment && onUpdatePayment) {
+        await onUpdatePayment(existingPayment.id, {
+          amountPaid: amountNum,
+          paymentMethod,
+          referenceNumber: referenceNumber.trim() || null,
+          remarks: remarks.trim() || null,
+          reason: reason.trim(),
+        });
+      } else if (feeRecord && onRecordPayment) {
+        await onRecordPayment({
+          feeRecordId: feeRecord.id,
+          amountPaid: amountNum,
+          paymentMethod,
+          referenceNumber: referenceNumber.trim() || undefined,
+          remarks: remarks.trim() || undefined,
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save payment.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit}>
+      {feeRecord && !isEditing && (
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-muted)',
+            marginBottom: 14,
+            fontSize: '0.86rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <strong>{feeRecord.studentName}</strong> ({feeRecord.admissionNo})
+              <div style={{ color: 'var(--text-secondary)' }}>
+                {feeRecord.className} - {feeRecord.sectionName} • {feeRecord.feeCategory}
+              </div>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div>Final Fee: {formatCurrency(feeRecord.finalFeeAmount)}</div>
+              <div style={{ color: 'var(--warning-text)', fontWeight: 700 }}>
+                Balance Due: {formatCurrency(feeRecord.balanceAmount)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isEditing && existingPayment && (
+        <div
+          style={{
+            padding: 12,
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--info-bg)',
+            color: 'var(--info-text)',
+            marginBottom: 14,
+            fontSize: '0.84rem',
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: 4 }}>
+            Receipt {existingPayment.receiptNumber} — Original Timestamp Preserved
+          </div>
+          <PaymentDateTime
+            timestamp={existingPayment.paidAt}
+            storedDate={existingPayment.paymentDate}
+            storedTime={existingPayment.paymentTime}
+            inline
+            showZoneLabel
+          />
+          <div style={{ marginTop: 4, fontSize: '0.78rem' }}>
+            Original payment date & time remain immutable. Every edit creates an audit entry.
+          </div>
+        </div>
+      )}
+
+      <FormField label="Amount Paid (INR)" required>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            className="input"
+            value={amountPaid}
+            onChange={(e) => setAmountPaid(e.target.value)}
+            placeholder="Enter amount received"
+            required
+          />
+          {!isEditing && feeRecord && feeRecord.balanceAmount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAmountPaid(String(feeRecord.balanceAmount))}
+              style={{ whiteSpace: 'nowrap' }}
+            >
+              Pay Full ({formatCurrency(feeRecord.balanceAmount)})
+            </Button>
+          )}
+        </div>
+      </FormField>
+
+      {remainingAfterPayment !== null && amountNum > 0 && (
+        <div
+          style={{
+            padding: '8px 12px',
+            borderRadius: 'var(--radius-sm)',
+            background: remainingAfterPayment < 0 ? 'var(--danger-bg)' : 'var(--bg-muted)',
+            color: remainingAfterPayment < 0 ? 'var(--danger-text)' : 'var(--text-secondary)',
+            fontSize: '0.82rem',
+            marginBottom: 14,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <Info size={15} />
+          {remainingAfterPayment < 0 ? (
+            <span>
+              Warning: This exceeds remaining balance by {formatCurrency(Math.abs(remainingAfterPayment))} and will
+              mark the record as OVERPAID.
+            </span>
+          ) : remainingAfterPayment === 0 ? (
+            <span>This payment settles the full balance (Status will become PAID).</span>
+          ) : (
+            <span>Remaining balance after this payment: {formatCurrency(remainingAfterPayment)}</span>
+          )}
+        </div>
+      )}
+
+      <div className="grid-2">
+        <FormField label="Payment Method" required>
+          <select
+            className="select"
+            value={paymentMethod}
+            onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+          >
+            <option value="CASH">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="BANK_TRANSFER">Bank Transfer</option>
+            <option value="CHEQUE">Cheque</option>
+          </select>
+        </FormField>
+
+        <FormField label="Transaction / Reference No. (Optional)">
+          <input
+            className="input"
+            value={referenceNumber}
+            onChange={(e) => setReferenceNumber(e.target.value)}
+            placeholder="UTR / Cheque / Receipt ref"
+          />
+        </FormField>
+      </div>
+
+      <FormField label="Payment Remarks (Optional)">
+        <textarea
+          className="textarea"
+          rows={2}
+          value={remarks}
+          onChange={(e) => setRemarks(e.target.value)}
+          placeholder="Manual fee desk notes (e.g. Paid by father at office counter)..."
+        />
+      </FormField>
+
+      {isEditing && (
+        <FormField label="Reason for Modification" required>
+          <textarea
+            className="textarea"
+            rows={2}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Explain why the payment amount/method/reference is being corrected..."
+            required
+          />
+        </FormField>
+      )}
+
+      {!isEditing && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: '0.8rem',
+            color: 'var(--text-muted)',
+            marginBottom: 14,
+          }}
+        >
+          <Clock size={14} />
+          <span>Payment Date &amp; Time will be captured automatically on the server in IST (DD-MM-YYYY, 12h AM/PM).</span>
+        </div>
+      )}
+
+      {error && (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--danger-bg)',
+            color: 'var(--danger-text)',
+            fontSize: '0.85rem',
+            marginBottom: 12,
+          }}
+        >
+          {error}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" disabled={submitting}>
+          {submitting ? 'Recording...' : isEditing ? 'Save Adjustment & Audit Log' : 'Record Manual Payment'}
+        </Button>
+      </div>
+    </form>
+  );
+};

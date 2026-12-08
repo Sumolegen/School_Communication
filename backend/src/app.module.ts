@@ -18,6 +18,7 @@ import { AcademicsModule } from '@modules/academics/academics.module';
 import { AnalyticsModule } from '@modules/analytics/analytics.module';
 import { AttendanceModule } from '@modules/attendance/attendance.module';
 import { AuditLogsModule } from '@modules/audit-logs/audit-logs.module';
+import { BillingModule } from '@modules/billing/billing.module';
 import { CommunicationModule } from '@modules/communication/communication.module';
 import { DashboardModule } from '@modules/dashboard/dashboard.module';
 import { StaffModule } from '@modules/staff/staff.module';
@@ -57,6 +58,7 @@ import { ResponseInterceptor } from '@shared/interceptors/response.interceptor';
     TimetableModule,
     AcademicsModule,
     AnalyticsModule,
+    BillingModule,
     DashboardModule,
     ApiModule,
   ],

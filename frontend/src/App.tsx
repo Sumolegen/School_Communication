@@ -42,6 +42,15 @@ import { SignUpPage } from './app/signup/SignUpPage';
 import { StaffPage } from './app/staff/StaffPage';
 import { StudentsPage } from './app/students/StudentsPage';
 import { TimetablePage } from './app/timetable/TimetablePage';
+import {
+  BillingDashboard,
+  FeeCollection,
+  FeeReports,
+  FeeStructure,
+  OutstandingFees,
+  PaymentHistory,
+  StudentFeeDetails,
+} from './modules/billing';
 
 export const App: React.FC = () => (
   <BrowserRouter>
@@ -125,6 +134,62 @@ export const App: React.FC = () => (
                   />
                   <Route path={ROUTES.STAFF} element={<StaffPage />} />
                   <Route path={ROUTES.PROFILE} element={<ProfilePage />} />
+                  <Route
+                    path={ROUTES.BILLING_DASHBOARD}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <BillingDashboard />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_FEE_STRUCTURE}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <FeeStructure />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_COLLECTION}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <FeeCollection />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_STUDENT_FEES}
+                    element={
+                      <RoleGuard allowedRoles={[...MANAGEMENT_ROLES, 'PARENT']}>
+                        <StudentFeeDetails />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_PAYMENT_HISTORY}
+                    element={
+                      <RoleGuard allowedRoles={[...MANAGEMENT_ROLES, 'PARENT']}>
+                        <PaymentHistory />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_OUTSTANDING}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <OutstandingFees />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_REPORTS}
+                    element={
+                      <RoleGuard allowedRoles={MANAGEMENT_ROLES}>
+                        <FeeReports />
+                      </RoleGuard>
+                    }
+                  />
                 </Route>
                 <Route path="*" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
               </Routes>
