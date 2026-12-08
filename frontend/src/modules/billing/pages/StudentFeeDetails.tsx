@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, UserCheck } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -7,6 +7,7 @@ import { LoadingState } from '@/components/cards/LoadingState';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
+import { ROUTES } from '@/constants';
 import { useAuth, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { authService } from '@/services/auth.service';
@@ -196,17 +197,26 @@ export const StudentFeeDetails: React.FC = () => {
             : 'Complete fee ledger, installment payments, and adjustment audit trail per student'
         }
         actions={
-          canManage && selectedStudentId ? (
-            <Button
-              type="button"
-              variant="primary"
-              onClick={() => {
-                setEditingFeeRecord(null);
-                setFeeModalOpen(true);
-              }}
-            >
-              <Plus size={16} /> Add Student Fee
-            </Button>
+          !isParent ? (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <Link to={ROUTES.BILLING_STUDENT_FEE_STATUS}>
+                <Button type="button" variant="outline">
+                  Student Fee Status
+                </Button>
+              </Link>
+              {canManage && selectedStudentId && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => {
+                    setEditingFeeRecord(null);
+                    setFeeModalOpen(true);
+                  }}
+                >
+                  <Plus size={16} /> Add Student Fee
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       />

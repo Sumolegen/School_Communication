@@ -50,6 +50,7 @@ import {
   OutstandingFees,
   PaymentHistory,
   StudentFeeDetails,
+  StudentFeeStatusPage,
 } from './modules/billing';
 
 export const App: React.FC = () => (
@@ -163,6 +164,14 @@ export const App: React.FC = () => (
                     element={
                       <RoleGuard allowedRoles={['SUPER_ADMIN']}>
                         <StudentFeeDetails />
+                      </RoleGuard>
+                    }
+                  />
+                  <Route
+                    path={ROUTES.BILLING_STUDENT_FEE_STATUS}
+                    element={
+                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                        <StudentFeeStatusPage />
                       </RoleGuard>
                     }
                   />
