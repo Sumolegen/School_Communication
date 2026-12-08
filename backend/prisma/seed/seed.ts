@@ -54,7 +54,11 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
   { code: 'BILLING_REPORT_VIEW', module: 'billing', description: 'View financial collection and outstanding fee reports' },
 ];
 
-const SCHOOL_PRINCIPAL_PERMISSIONS = PERMISSIONS.filter((p) => p.code !== 'PLATFORM_SCHOOL_MANAGE').map((p) => p.code);
+const BILLING_PERMISSION_CODES = ['BILLING_VIEW', 'BILLING_MANAGE', 'BILLING_REPORT_VIEW'];
+
+const SCHOOL_PRINCIPAL_PERMISSIONS = PERMISSIONS.filter(
+  (p) => p.code !== 'PLATFORM_SCHOOL_MANAGE' && !BILLING_PERMISSION_CODES.includes(p.code),
+).map((p) => p.code);
 
 const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
   SUPER_ADMIN: PERMISSIONS.map((p) => p.code),
@@ -84,9 +88,6 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'EXAM_MANAGE',
     'MARKS_VIEW',
     'ANALYTICS_VIEW',
-    'BILLING_VIEW',
-    'BILLING_MANAGE',
-    'BILLING_REPORT_VIEW',
   ],
   SECRETARY: [
     'STUDENT_VIEW',
@@ -98,9 +99,6 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'MARKS_VIEW',
     'ANALYTICS_VIEW',
     'MESSAGE_SEND',
-    'BILLING_VIEW',
-    'BILLING_MANAGE',
-    'BILLING_REPORT_VIEW',
   ],
   TEACHER: [
     'STUDENT_VIEW',
@@ -124,7 +122,6 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'TIMETABLE_VIEW',
     'MARKS_VIEW',
     'ANALYTICS_VIEW',
-    'BILLING_VIEW',
   ],
   STUDENT: [
     'STUDENT_VIEW',

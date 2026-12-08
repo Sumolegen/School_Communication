@@ -20,6 +20,7 @@ import { PaymentHistoryService } from '../services/payment-history.service';
 
 @ApiTags('Billing')
 @ApiBearerAuth('bearer')
+@Roles(RoleCode.SUPER_ADMIN)
 @Controller('billing')
 export class BillingController {
   constructor(
@@ -27,65 +28,30 @@ export class BillingController {
     private readonly paymentHistoryService: PaymentHistoryService,
   ) {}
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('dashboard')
   getDashboard(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {
     return this.billingService.getDashboard(filter, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_REPORT_VIEW')
   @Get('reports')
   getReports(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {
     return this.billingService.getReports(filter, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('fee-structures')
   listFeeStructures(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {
     return this.billingService.listFeeStructures(filter, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Post('fee-structures')
   createFeeStructure(@Body() dto: CreateFeeStructureDto, @CurrentUser() user: AuthUser) {
     return this.billingService.createFeeStructure(dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Patch('fee-structures/:id')
   updateFeeStructure(
@@ -96,13 +62,6 @@ export class BillingController {
     return this.billingService.updateFeeStructure(id, dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Post('fee-structures/:id/generate-records')
   generateFromStructure(
@@ -113,41 +72,18 @@ export class BillingController {
     return this.billingService.generateFeeRecordsFromStructure(id, dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-    RoleCode.PARENT,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('fee-records')
   listFeeRecords(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {
     return this.billingService.listFeeRecords(filter, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('outstanding')
   listOutstandingFees(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {
     return this.billingService.listOutstandingFees(filter, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-    RoleCode.PARENT,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('students/:studentId')
   getStudentFeeDetails(
@@ -157,26 +93,12 @@ export class BillingController {
     return this.billingService.getStudentFeeDetails(studentId, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Post('fee-records')
   createFeeRecord(@Body() dto: CreateFeeRecordDto, @CurrentUser() user: AuthUser) {
     return this.billingService.createFeeRecord(dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Patch('fee-records/:id')
   updateFeeRecord(
@@ -187,54 +109,24 @@ export class BillingController {
     return this.billingService.updateFeeRecord(id, dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Post('payments')
   recordPayment(@Body() dto: RecordPaymentDto, @CurrentUser() user: AuthUser) {
     return this.billingService.recordPayment(dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-    RoleCode.PARENT,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('payments')
   listPayments(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {
     return this.paymentHistoryService.listPayments(filter, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-    RoleCode.PARENT,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('payments/:id/receipt')
   getReceipt(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.paymentHistoryService.getReceipt(id, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_MANAGE')
   @Patch('payments/:id')
   updatePayment(
@@ -245,26 +137,12 @@ export class BillingController {
     return this.paymentHistoryService.updatePayment(id, dto, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('payments/:id/audit-history')
   getPaymentAuditHistory(@Param('id', ParseUuidPipe) id: string, @CurrentUser() user: AuthUser) {
     return this.paymentHistoryService.getPaymentAuditHistory(id, user);
   }
 
-  @Roles(
-    RoleCode.SUPER_ADMIN,
-    RoleCode.PRINCIPAL,
-    RoleCode.SCHOOL_ADMIN,
-    RoleCode.VICE_PRINCIPAL,
-    RoleCode.SECRETARY,
-  )
   @RequirePermissions('BILLING_VIEW')
   @Get('audit-records')
   listAuditRecords(@Query() filter: BillingFilterDto, @CurrentUser() user: AuthUser) {

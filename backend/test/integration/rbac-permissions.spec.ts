@@ -4,8 +4,10 @@ import { PrismaService } from '@config/prisma.service';
 import { CoreNotificationsService } from '@core/notifications/notifications.service';
 import { MarksService } from '@modules/academics/marks/marks.service';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
+import { BillingController } from '@modules/billing/controllers/billing.controller';
 import { ParentCommunicationService } from '@modules/communication/parent-communication/parent-communication.service';
 import { StaffService } from '@modules/staff/staff.service';
+import { ROLES_KEY } from '@shared/decorators/roles.decorator';
 import { RoleCode } from '@shared/enums';
 import { PermissionsGuard } from '@shared/guards/permissions.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
@@ -283,5 +285,26 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
     const result = await service.findAll({ studentId: 'stu-aarav' }, parentUser);
     expect(result.items.map((item) => item.id)).toEqual(['staff-anitha']);
     expect(result.items[0].staffAssignments.map((a: { id: string }) => a.id)).toEqual(['a1']);
+  });
+
+  it('BillingController restricts billing endpoints strictly to SUPER_ADMIN', () => {
+    const realReflector = new Reflector();
+    const billingMethods = [
+      BillingController.prototype.getDashboard,
+      BillingController.prototype.getReports,
+      BillingController.prototype.listFeeStructures,
+      BillingController.prototype.listFeeRecords,
+      BillingController.prototype.getStudentFeeDetails,
+      BillingController.prototype.recordPayment,
+      BillingController.prototype.listPayments,
+    ];
+
+    for (const handler of billingMethods) {
+      const allowedRoles = realReflector.getAllAndOverride<RoleCode[]>(ROLES_KEY, [
+        handler,
+        BillingController,
+      ]);
+      expect(allowedRoles).toEqual([RoleCode.SUPER_ADMIN]);
+    }
   });
 });
