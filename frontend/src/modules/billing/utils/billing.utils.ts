@@ -16,7 +16,12 @@ export const PAYMENT_STATUS_LABELS: Record<BillingPaymentStatus, string> = {
   OVERPAID: 'OVERPAID',
 };
 
+export const FEE_STRUCTURE_TERMS = ['Term - I', 'Term - II', 'Term - III'] as const;
+
 export const COMMON_FEE_CATEGORIES = [
+  'Term - I',
+  'Term - II',
+  'Term - III',
   'Tuition Fee',
   'Admission Fee',
   'Annual Charges',
