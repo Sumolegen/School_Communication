@@ -19,6 +19,11 @@ interface StudentFeeTableProps {
   hideRowPayButton?: boolean;
 }
 
+const isFeeRecordPaid = (r: FeeRecordItem): boolean => {
+  const normalizedStatus = r.paymentStatus.toUpperCase();
+  return normalizedStatus === 'PAID' || normalizedStatus === 'OVERPAID' || r.balanceAmount <= 0;
+};
+
 export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
   rows,
   onRecordPayment,
@@ -31,7 +36,7 @@ export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
   onToggleSelectAll,
   hideRowPayButton = false,
 }) => {
-  const unpaidRows = rows.filter((r) => r.balanceAmount > 0);
+  const unpaidRows = rows.filter((r) => !isFeeRecordPaid(r));
   const allUnpaidSelected = unpaidRows.length > 0 && unpaidRows.every((r) => selectedIds.includes(r.id));
 
   const columns: TableColumn<FeeRecordItem>[] = [
@@ -48,11 +53,11 @@ export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
                 onChange={(e) => onToggleSelectAll(e.target.checked)}
               />
             ) : (
-              'Select'
+              ''
             ),
             render: (r: FeeRecordItem) => {
-              const isPaid = r.balanceAmount <= 0;
-              const isChecked = selectedIds.includes(r.id);
+              const isPaid = isFeeRecordPaid(r);
+              const isChecked = !isPaid && selectedIds.includes(r.id);
               return (
                 <input
                   type="checkbox"
@@ -145,25 +150,28 @@ export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
     {
       key: 'actions',
       header: 'Actions',
-      render: (r) => (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {onViewStudent && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onViewStudent(r)}>
-              <Eye size={14} /> Details
-            </Button>
-          )}
-          {canManage && !hideRowPayButton && onRecordPayment && (
-            <Button type="button" size="sm" variant="accent" onClick={() => onRecordPayment(r)}>
-              <CreditCard size={14} /> Pay
-            </Button>
-          )}
-          {canManage && onEditRecord && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onEditRecord(r)}>
-              <Edit3 size={14} />
-            </Button>
-          )}
-        </div>
-      ),
+      render: (r) => {
+        const isPaid = isFeeRecordPaid(r);
+        return (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {onViewStudent && (
+              <Button type="button" size="sm" variant="outline" onClick={() => onViewStudent(r)}>
+                <Eye size={14} /> Details
+              </Button>
+            )}
+            {canManage && !hideRowPayButton && !isPaid && onRecordPayment && (
+              <Button type="button" size="sm" variant="accent" onClick={() => onRecordPayment(r)}>
+                <CreditCard size={14} /> Pay
+              </Button>
+            )}
+            {canManage && onEditRecord && (
+              <Button type="button" size="sm" variant="outline" onClick={() => onEditRecord(r)}>
+                <Edit3 size={14} />
+              </Button>
+            )}
+          </div>
+        );
+      },
     },
   ];
 

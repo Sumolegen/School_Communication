@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { CreditCard, Plus } from 'lucide-react';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
 import { Button } from '@/components/common/Button';
@@ -26,9 +26,11 @@ import {
   FeeReceiptData,
   FeeRecordItem,
   FeeStructureItem,
+  PaymentMethod,
   RecordPaymentPayload,
   UpdateFeeRecordPayload,
 } from '../types/billing.types';
+import { formatCurrency } from '../utils/billing.utils';
 
 export const FeeCollection: React.FC = () => {
   const navigate = useNavigate();
@@ -49,7 +51,8 @@ export const FeeCollection: React.FC = () => {
 
   const [feeModalOpen, setFeeModalOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<FeeRecordItem | null>(null);
-  const [collectingRecord, setCollectingRecord] = useState<FeeRecordItem | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [collectingRecords, setCollectingRecords] = useState<FeeRecordItem[]>([]);
   const [receipt, setReceipt] = useState<FeeReceiptData | null>(null);
 
   useEffect(() => {
@@ -83,12 +86,13 @@ export const FeeCollection: React.FC = () => {
           r.feeCategory,
         ]),
       });
+      setSelectedIds([]);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load fee collection records.'));
     } finally {
       setLoading(false);
     }
-  }, [filter.classId, filter.academicYearId, filter.paymentStatus, filter.page, filter.limit, debouncedSearch]);
+  }, [filter.classId, filter.sectionId, filter.academicYearId, filter.paymentStatus, filter.page, filter.limit, debouncedSearch]);
 
   useEffect(() => {
     void loadData();
@@ -115,10 +119,42 @@ export const FeeCollection: React.FC = () => {
       'success',
       `Manual payment recorded (${res.payment.receiptNumber}) • ${res.payment.paymentDate} ${res.payment.paymentTime} IST`,
     );
-    setCollectingRecord(null);
+    setCollectingRecords([]);
+    setSelectedIds([]);
     await loadData();
     const receiptRes = await billingApi.getReceipt(res.payment.id);
     setReceipt(receiptRes);
+  };
+
+  const handleRecordBatchPayments = async (
+    records: FeeRecordItem[],
+    paymentInfo: { paymentMethod: PaymentMethod; referenceNumber?: string; remarks?: string },
+  ) => {
+    const paidReceiptNumbers: string[] = [];
+    let lastReceiptId: string | null = null;
+    for (const rec of records) {
+      if (rec.balanceAmount <= 0) continue;
+      const res = await billingApi.recordPayment({
+        feeRecordId: rec.id,
+        amountPaid: rec.balanceAmount,
+        paymentMethod: paymentInfo.paymentMethod,
+        referenceNumber: paymentInfo.referenceNumber,
+        remarks: paymentInfo.remarks,
+      });
+      paidReceiptNumbers.push(res.payment.receiptNumber);
+      lastReceiptId = res.payment.id;
+    }
+    showToast(
+      'success',
+      `Recorded ${paidReceiptNumbers.length} payment(s) (${paidReceiptNumbers.join(', ')}).`,
+    );
+    setCollectingRecords([]);
+    setSelectedIds([]);
+    await loadData();
+    if (paidReceiptNumbers.length === 1 && lastReceiptId) {
+      const receiptRes = await billingApi.getReceipt(lastReceiptId);
+      setReceipt(receiptRes);
+    }
   };
 
   return (
@@ -148,6 +184,7 @@ export const FeeCollection: React.FC = () => {
         onReset={() => setFilter({ page: 1, limit: 25 })}
         classes={classes}
         academicYears={academicYears}
+        showSection
         showStatus
       />
 
@@ -156,23 +193,57 @@ export const FeeCollection: React.FC = () => {
       ) : error ? (
         <ErrorState message={error} onRetry={loadData} />
       ) : data ? (
-        <>
-          <StudentFeeTable
-            rows={data.items}
-            canManage={canManage}
-            onRecordPayment={(rec) => setCollectingRecord(rec)}
-            onEditRecord={(rec) => {
-              setEditingRecord(rec);
-              setFeeModalOpen(true);
-            }}
-            onViewStudent={(rec) => navigate(`${ROUTES.BILLING_STUDENT_FEES}?studentId=${rec.studentId}`)}
-          />
-          <Pagination
-            page={data.meta.page}
-            totalPages={data.meta.totalPages}
-            onPageChange={(page) => setFilter((prev) => ({ ...prev, page }))}
-          />
-        </>
+        (() => {
+          const unpaidRows = data.items.filter(
+            (r) =>
+              r.paymentStatus.toUpperCase() !== 'PAID' &&
+              r.paymentStatus.toUpperCase() !== 'OVERPAID' &&
+              r.balanceAmount > 0,
+          );
+          const selectedPayRecords = unpaidRows.filter((r) => selectedIds.includes(r.id));
+          const selectedPayTotal = selectedPayRecords.reduce((sum, r) => sum + Number(r.balanceAmount ?? 0), 0);
+          return (
+            <>
+              {canManage && data.items.length > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
+                  <Button
+                    type="button"
+                    variant="accent"
+                    disabled={selectedPayRecords.length === 0}
+                    onClick={() => setCollectingRecords(selectedPayRecords)}
+                  >
+                    <CreditCard size={16} />{' '}
+                    {selectedPayRecords.length > 0
+                      ? `Pay (${selectedPayRecords.length} selected • ${formatCurrency(selectedPayTotal)})`
+                      : 'Pay'}
+                  </Button>
+                </div>
+              )}
+              <StudentFeeTable
+                rows={data.items}
+                canManage={canManage}
+                selectable={canManage}
+                selectedIds={selectedIds}
+                hideRowPayButton
+                onToggleSelect={(rec, checked) =>
+                  setSelectedIds((prev) =>
+                    checked ? (prev.includes(rec.id) ? prev : [...prev, rec.id]) : prev.filter((id) => id !== rec.id),
+                  )
+                }
+                onEditRecord={(rec) => {
+                  setEditingRecord(rec);
+                  setFeeModalOpen(true);
+                }}
+                onViewStudent={(rec) => navigate(`${ROUTES.BILLING_STUDENT_FEES}?studentId=${rec.studentId}`)}
+              />
+              <Pagination
+                page={data.meta.page}
+                totalPages={data.meta.totalPages}
+                onPageChange={(page) => setFilter((prev) => ({ ...prev, page }))}
+              />
+            </>
+          );
+        })()
       ) : null}
 
       <Modal
@@ -198,15 +269,16 @@ export const FeeCollection: React.FC = () => {
       </Modal>
 
       <Modal
-        open={Boolean(collectingRecord)}
+        open={collectingRecords.length > 0}
         title="Record Payment"
-        onClose={() => setCollectingRecord(null)}
+        onClose={() => setCollectingRecords([])}
       >
-        {collectingRecord && (
+        {collectingRecords.length > 0 && (
           <PaymentRecordForm
-            feeRecord={collectingRecord}
+            feeRecords={collectingRecords}
             onRecordPayment={handleRecordPayment}
-            onCancel={() => setCollectingRecord(null)}
+            onRecordBatchPayments={handleRecordBatchPayments}
+            onCancel={() => setCollectingRecords([])}
           />
         )}
       </Modal>

@@ -89,6 +89,7 @@ export const PaymentHistory: React.FC = () => {
     }
   }, [
     filter.classId,
+    filter.sectionId,
     filter.academicYearId,
     filter.paymentMethod,
     filter.startDate,
@@ -146,6 +147,7 @@ export const PaymentHistory: React.FC = () => {
         onReset={() => setFilter({ page: 1, limit: 25 })}
         classes={isParent ? [] : classes}
         academicYears={isParent ? [] : academicYears}
+        showSection={!isParent}
         showMethod
         showDateRange
         searchPlaceholder="Search receipt #, reference #, student, or category..."

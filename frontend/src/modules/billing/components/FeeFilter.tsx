@@ -10,6 +10,7 @@ interface FeeFilterProps {
   onReset?: () => void;
   classes?: SchoolClass[];
   academicYears?: AcademicYear[];
+  showSection?: boolean;
   showStatus?: boolean;
   showMethod?: boolean;
   showDateRange?: boolean;
@@ -23,6 +24,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
   onReset,
   classes = [],
   academicYears = [],
+  showSection = false,
   showStatus = false,
   showMethod = false,
   showDateRange = false,
@@ -31,6 +33,29 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
 }) => {
   const update = (patch: Partial<BillingFilterParams>) => {
     onChange({ ...value, ...patch, page: 1 });
+  };
+
+  const sectionOptions = value.classId
+    ? (classes.find((c) => c.id === value.classId)?.sections ?? []).map((sec) => ({
+        id: sec.id,
+        label: sec.name,
+      }))
+    : classes.flatMap((cls) =>
+        (cls.sections ?? []).map((sec) => ({
+          id: sec.id,
+          label: `${cls.name} - ${sec.name}`,
+        })),
+      );
+
+  const handleClassChange = (nextClassId: string) => {
+    const validSection =
+      value.sectionId &&
+      (!nextClassId ||
+        (classes.find((c) => c.id === nextClassId)?.sections ?? []).some((s) => s.id === value.sectionId));
+    update({
+      classId: nextClassId,
+      sectionId: validSection ? value.sectionId : '',
+    });
   };
 
   return (
@@ -72,12 +97,32 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
             <select
               className="select"
               value={value.classId ?? ''}
-              onChange={(e) => update({ classId: e.target.value })}
+              onChange={(e) => handleClassChange(e.target.value)}
             >
               <option value="">All Authorized Classes</option>
               {classes.map((cls) => (
                 <option key={cls.id} value={cls.id}>
                   {cls.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {showSection && classes.length > 0 && (
+          <div>
+            <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
+              Section
+            </label>
+            <select
+              className="select"
+              value={value.sectionId ?? ''}
+              onChange={(e) => update({ sectionId: e.target.value })}
+            >
+              <option value="">All Sections</option>
+              {sectionOptions.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  {sec.label}
                 </option>
               ))}
             </select>

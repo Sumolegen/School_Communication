@@ -78,7 +78,7 @@ export const OutstandingFees: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [filter.classId, filter.academicYearId, filter.paymentStatus, filter.page, filter.limit, debouncedSearch]);
+  }, [filter.classId, filter.sectionId, filter.academicYearId, filter.paymentStatus, filter.page, filter.limit, debouncedSearch]);
 
   useEffect(() => {
     void loadData();
@@ -132,6 +132,7 @@ export const OutstandingFees: React.FC = () => {
         onReset={() => setFilter({ page: 1, limit: 25 })}
         classes={classes}
         academicYears={academicYears}
+        showSection
         showStatus
       />
 

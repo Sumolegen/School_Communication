@@ -112,42 +112,49 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit}>
-      {isBatchMulti && (
-        <div
-          style={{
-            padding: 14,
-            borderRadius: 'var(--radius-sm)',
-            background: 'var(--bg-muted)',
-            marginBottom: 14,
-            fontSize: '0.86rem',
-          }}
-        >
-          <div style={{ fontWeight: 700, marginBottom: 6 }}>
-            {selectedList[0].studentName} ({selectedList[0].admissionNo}) — Selected Terms
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
-            {selectedList.map((rec) => (
-              <div key={rec.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>{rec.feeCategory}</span>
-                <strong>{formatCurrency(rec.balanceAmount)}</strong>
-              </div>
-            ))}
-          </div>
+      {isBatchMulti && (() => {
+        const sameStudent = selectedList.every((r) => r.studentId === selectedList[0]?.studentId);
+        return (
           <div
             style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              borderTop: '1px solid var(--border-color)',
-              paddingTop: 6,
-              color: 'var(--brand-primary)',
-              fontWeight: 700,
+              padding: 14,
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--bg-muted)',
+              marginBottom: 14,
+              fontSize: '0.86rem',
             }}
           >
-            <span>Total Amount</span>
-            <span>{formatCurrency(batchTotalAmount)}</span>
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>
+              {sameStudent
+                ? `${selectedList[0].studentName} (${selectedList[0].admissionNo}) — Selected Terms`
+                : `Selected Bills (${selectedList.length})`}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+              {selectedList.map((rec) => (
+                <div key={rec.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                  <span>
+                    {sameStudent ? rec.feeCategory : `${rec.studentName} (${rec.feeCategory})`}
+                  </span>
+                  <strong>{formatCurrency(rec.balanceAmount)}</strong>
+                </div>
+              ))}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                borderTop: '1px solid var(--border-color)',
+                paddingTop: 6,
+                color: 'var(--brand-primary)',
+                fontWeight: 700,
+              }}
+            >
+              <span>Total Amount</span>
+              <span>{formatCurrency(batchTotalAmount)}</span>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {!isBatchMulti && activeSingleRecord && !isEditing && (
         <div
