@@ -118,6 +118,11 @@ export class ProfilesService {
 
     const trimmedSearch = query.search?.trim();
     const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
+    const prefixPattern = trimmedSearch ? `${trimmedSearch}%` : null;
+    const wordPrefixPattern = trimmedSearch ? `% ${trimmedSearch}%` : null;
+    const prefixOrderClause = prefixPattern
+      ? Prisma.sql`CASE WHEN sp.full_name ILIKE ${prefixPattern} THEN 0 WHEN sp.full_name ILIKE ${wordPrefixPattern} OR sp.admission_no ILIKE ${prefixPattern} OR COALESCE(sp.roll_no, '') ILIKE ${prefixPattern} THEN 1 ELSE 2 END ASC, sp.full_name ASC,`
+      : Prisma.empty;
     const searchClause = searchPattern
       ? Prisma.sql`AND (
           sp.full_name ILIKE ${searchPattern}
@@ -197,7 +202,7 @@ export class ProfilesService {
           ${studentIdsClause}
           ${academicYearClause}
           ${searchClause}
-        ORDER BY sc.display_order ASC, sec.name ASC, sp.roll_no ASC NULLS LAST, sp.full_name ASC
+        ORDER BY ${prefixOrderClause} sc.display_order ASC, sec.name ASC, sp.roll_no ASC NULLS LAST, sp.full_name ASC
         LIMIT ${limit}
         OFFSET ${skip}
       `),

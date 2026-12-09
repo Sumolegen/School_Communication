@@ -11,6 +11,7 @@ import { getApiErrorMessage } from '@/services/api';
 import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, PaginatedResponse, SchoolClass } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 import { FeeFilter } from '../components/FeeFilter';
 import { FeeReceipt } from '../components/FeeReceipt';
 import { PaymentDateTime } from '../components/PaymentDateTime';
@@ -71,7 +72,16 @@ export const PaymentHistory: React.FC = () => {
         ...(isParent && activeStudent?.id ? { studentId: activeStudent.id } : {}),
         search: debouncedSearch,
       });
-      setData(res);
+      setData({
+        ...res,
+        items: sortBySearchPrefix(res.items, debouncedSearch, (p) => [
+          p.feeRecord?.studentName,
+          p.receiptNumber,
+          p.referenceNumber,
+          p.feeRecord?.admissionNo,
+          p.feeRecord?.feeCategory,
+        ]),
+      });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load payment history.'));
     } finally {

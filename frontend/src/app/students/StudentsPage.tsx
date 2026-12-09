@@ -15,6 +15,7 @@ import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks'
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ClassSection, SchoolClass, StudentRecord, StudentStatus } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 
 interface ParentDirectoryOption {
   id: string;
@@ -162,7 +163,13 @@ export const StudentsPage: React.FC = () => {
       };
       const cachedStudents = forceClasses ? null : studentsService.getCachedStudents(queryParams);
       if (cachedStudents) {
-        setStudents(cachedStudents.items);
+        setStudents(
+          sortBySearchPrefix(cachedStudents.items, debouncedSearch, (s) => [
+            s.fullName,
+            s.admissionNo,
+            s.rollNo,
+          ]),
+        );
         setTotalPages(cachedStudents.meta.totalPages);
         setLoading(false);
       } else if (students.length === 0) {
@@ -174,7 +181,13 @@ export const StudentsPage: React.FC = () => {
           studentsService.listStudents(queryParams),
           loadClassesMetadata(forceClasses),
         ]);
-        setStudents(stuRes.items);
+        setStudents(
+          sortBySearchPrefix(stuRes.items, debouncedSearch, (s) => [
+            s.fullName,
+            s.admissionNo,
+            s.rollNo,
+          ]),
+        );
         setTotalPages(stuRes.meta.totalPages);
         void loadParentsLazy();
       } catch (err) {

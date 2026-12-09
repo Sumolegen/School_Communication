@@ -73,7 +73,7 @@ export const TopBar: React.FC = () => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-<<<<<<< Updated upstream
+        <TopBarSearch />
         {user?.role !== 'BILLING_STAFF' && (
           <Link
             to={ROUTES.NOTIFICATIONS}
@@ -115,48 +115,6 @@ export const TopBar: React.FC = () => {
             )}
           </Link>
         )}
-=======
-        <TopBarSearch />
-        <Link
-          to={ROUTES.NOTIFICATIONS}
-          style={{
-            position: 'relative',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 38,
-            height: 38,
-            borderRadius: '50%',
-            background: 'var(--bg-muted)',
-            color: 'var(--brand-primary)',
-          }}
-          aria-label="Notifications"
-        >
-          <Bell size={18} />
-          {unreadCount > 0 && (
-            <span
-              style={{
-                position: 'absolute',
-                top: -2,
-                right: -2,
-                minWidth: 18,
-                height: 18,
-                padding: '0 4px',
-                borderRadius: 999,
-                background: 'var(--brand-accent)',
-                color: '#ffffff',
-                fontSize: '0.7rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          )}
-        </Link>
->>>>>>> Stashed changes
 
         {user?.role === 'BILLING_STAFF' ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

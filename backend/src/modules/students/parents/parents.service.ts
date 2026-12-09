@@ -20,6 +20,7 @@ import {
   isFullSchoolAdmin,
   normalizePagination,
   resolveEffectiveSchoolId,
+  sortBySearchPrefix,
 } from '@shared/utils';
 import { CreateParentDto, ParentsQueryDto, UpdateParentDto } from './parents.dto';
 
@@ -94,48 +95,66 @@ export class ParentsService {
         : {}),
     };
 
-    const [items, total] = await Promise.all([
-      this.prisma.user.findMany({
-        where,
-        select: {
-          id: true,
-          schoolId: true,
-          phone: true,
-          fullName: true,
-          email: true,
-          isActive: true,
-          lastLoginAt: true,
-          createdAt: true,
-          updatedAt: true,
-          parentLinks: {
-            where:
-              allowedSectionIds !== null
-                ? { student: { isActive: true, sectionId: { in: allowedSectionIds } } }
-                : { student: { isActive: true } },
-            include: {
-              student: {
+    const selectParent = {
+      id: true,
+      schoolId: true,
+      phone: true,
+      fullName: true,
+      email: true,
+      isActive: true,
+      lastLoginAt: true,
+      createdAt: true,
+      updatedAt: true,
+      parentLinks: {
+        where:
+          allowedSectionIds !== null
+            ? { student: { isActive: true, sectionId: { in: allowedSectionIds } } }
+            : { student: { isActive: true } },
+        include: {
+          student: {
+            select: {
+              id: true,
+              admissionNo: true,
+              fullName: true,
+              rollNo: true,
+              status: true,
+              isActive: true,
+              sectionId: true,
+              section: {
                 select: {
                   id: true,
-                  admissionNo: true,
-                  fullName: true,
-                  rollNo: true,
-                  status: true,
-                  isActive: true,
-                  sectionId: true,
-                  section: {
-                    select: {
-                      id: true,
-                      name: true,
-                      classId: true,
-                      schoolClass: { select: { id: true, name: true, displayOrder: true } },
-                    },
-                  },
+                  name: true,
+                  classId: true,
+                  schoolClass: { select: { id: true, name: true, displayOrder: true } },
                 },
               },
             },
-            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
           },
         },
+        orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'asc' as const }],
+      },
+    };
+
+    if (trimmedSearch) {
+      const matched = await this.prisma.user.findMany({
+        where,
+        select: selectParent,
+        orderBy: { fullName: 'asc' },
+      });
+      const sorted = sortBySearchPrefix(matched, trimmedSearch, (p) => [
+        p.fullName,
+        p.phone,
+        p.email,
+        ...p.parentLinks.map((l) => l.student.fullName),
+        ...p.parentLinks.map((l) => l.student.admissionNo),
+      ]);
+      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
+    }
+
+    const [items, total] = await Promise.all([
+      this.prisma.user.findMany({
+        where,
+        select: selectParent,
         orderBy: { fullName: 'asc' },
         skip,
         take: limit,

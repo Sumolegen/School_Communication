@@ -20,6 +20,7 @@ import {
   isVicePrincipalAllowedClass,
   normalizePagination,
   resolveEffectiveSchoolId,
+  sortBySearchPrefix,
 } from '@shared/utils';
 import { CreateStaffDto, StaffQueryDto, UpdateStaffDto } from './staff.dto';
 
@@ -236,13 +237,17 @@ export class StaffService {
         ? user.assignedSectionIds
         : undefined;
 
-    const visible = allActive
-      .filter((s) => this.isStaffVisibleToCaller(s, user, parentOrStudentSectionIds))
-      .map((s) =>
-        this.mapStaffRecord(
-          scopedSectionIds ? this.filterAssignmentsToSections(s, scopedSectionIds) : s,
+    const visible = sortBySearchPrefix(
+      allActive
+        .filter((s) => this.isStaffVisibleToCaller(s, user, parentOrStudentSectionIds))
+        .map((s) =>
+          this.mapStaffRecord(
+            scopedSectionIds ? this.filterAssignmentsToSections(s, scopedSectionIds) : s,
+          ),
         ),
-      );
+      trimmedSearch,
+      (s) => [s.user?.fullName, s.employeeCode, s.designation],
+    );
 
     const total = visible.length;
     const items = visible.slice(skip, skip + limit);

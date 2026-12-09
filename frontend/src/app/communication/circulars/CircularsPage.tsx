@@ -13,7 +13,7 @@ import { getApiErrorMessage } from '@/services/api';
 import { communicationService } from '@/services/communication.service';
 import { filesService } from '@/services/files.service';
 import { CircularItem, FileMeta } from '@/types';
-import { formatDate, todayIsoDate } from '@/utils';
+import { formatDate, sortBySearchPrefix, todayIsoDate } from '@/utils';
 
 export const CircularsPage: React.FC = () => {
   const { user } = useAuth();
@@ -57,7 +57,7 @@ export const CircularsPage: React.FC = () => {
         fromDate: filterDate || undefined,
         toDate: filterDate || undefined,
       });
-      setItems(res.items);
+      setItems(sortBySearchPrefix(res.items, debouncedSearch, (c) => [c.title, c.description]));
     } catch (err) {
       setError(getApiErrorMessage(err));
     } finally {

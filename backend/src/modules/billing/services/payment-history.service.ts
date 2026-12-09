@@ -16,6 +16,7 @@ import {
   isVicePrincipalAllowedClass,
   normalizePagination,
   resolveEffectiveSchoolId,
+  sortBySearchPrefix,
 } from '@shared/utils';
 import { BillingFilterDto } from '../dto/billing-filter.dto';
 import { UpdatePaymentDto } from '../dto/update-payment.dto';
@@ -149,6 +150,54 @@ export class PaymentHistoryService {
       ];
     }
 
+    const includePayment = {
+      feeRecord: {
+        select: {
+          id: true,
+          admissionNo: true,
+          studentName: true,
+          classId: true,
+          className: true,
+          sectionId: true,
+          sectionName: true,
+          academicYearId: true,
+          academicYearName: true,
+          feeCategory: true,
+          totalFeeAmount: true,
+          discountAmount: true,
+          finalFeeAmount: true,
+          amountPaid: true,
+          balanceAmount: true,
+          paymentStatus: true,
+        },
+      },
+      recordedBy: {
+        select: {
+          id: true,
+          fullName: true,
+          role: { select: { code: true, name: true } },
+        },
+      },
+      _count: { select: { auditRecords: true } },
+    };
+
+    const trimmedSearch = filter.search?.trim();
+    if (trimmedSearch) {
+      const matched = await this.prisma.paymentRecord.findMany({
+        where,
+        orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
+        include: includePayment,
+      });
+      const sorted = sortBySearchPrefix(matched, trimmedSearch, (p) => [
+        p.feeRecord?.studentName,
+        p.receiptNumber,
+        p.referenceNumber,
+        p.feeRecord?.admissionNo,
+        p.feeRecord?.feeCategory,
+      ]);
+      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
+    }
+
     const [total, items] = await Promise.all([
       this.prisma.paymentRecord.count({ where }),
       this.prisma.paymentRecord.findMany({
@@ -156,36 +205,7 @@ export class PaymentHistoryService {
         skip,
         take: limit,
         orderBy: [{ paidAt: 'desc' }, { createdAt: 'desc' }],
-        include: {
-          feeRecord: {
-            select: {
-              id: true,
-              admissionNo: true,
-              studentName: true,
-              classId: true,
-              className: true,
-              sectionId: true,
-              sectionName: true,
-              academicYearId: true,
-              academicYearName: true,
-              feeCategory: true,
-              totalFeeAmount: true,
-              discountAmount: true,
-              finalFeeAmount: true,
-              amountPaid: true,
-              balanceAmount: true,
-              paymentStatus: true,
-            },
-          },
-          recordedBy: {
-            select: {
-              id: true,
-              fullName: true,
-              role: { select: { code: true, name: true } },
-            },
-          },
-          _count: { select: { auditRecords: true } },
-        },
+        include: includePayment,
       }),
     ]);
 

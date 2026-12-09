@@ -3,7 +3,7 @@ import { PrismaService } from '@config/prisma.service';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { buildPaginatedResult, generateTemporaryPin, hashSecret, normalizePagination, resolveEffectiveSchoolId } from '@shared/utils';
+import { buildPaginatedResult, generateTemporaryPin, hashSecret, normalizePagination, resolveEffectiveSchoolId, sortBySearchPrefix } from '@shared/utils';
 import { CreateUserDto, UpdateOwnProfileDto, UpdateUserDto, UsersQueryDto } from './users.dto';
 
 const USER_PUBLIC_SELECT = {
@@ -52,6 +52,17 @@ export class UsersService {
           }
         : {}),
     };
+
+    const trimmedSearch = query.search?.trim();
+    if (trimmedSearch) {
+      const matched = await this.prisma.user.findMany({
+        where,
+        select: USER_PUBLIC_SELECT,
+        orderBy: { createdAt: 'desc' },
+      });
+      const sorted = sortBySearchPrefix(matched, trimmedSearch, (u) => [u.fullName, u.phone, u.email]);
+      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
+    }
 
     const [items, total] = await Promise.all([
       this.prisma.user.findMany({

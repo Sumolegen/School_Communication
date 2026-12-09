@@ -9,6 +9,7 @@ import {
   getStudentOrParentSectionIds,
   normalizePagination,
   resolveEffectiveSchoolId,
+  sortBySearchPrefix,
   toDateOnly,
 } from '@shared/utils';
 import { CircularsQueryDto, CreateCircularDto, UpdateCircularDto } from './circulars.dto';
@@ -73,17 +74,30 @@ export class CircularsService {
       ];
     }
 
+    const includeCircular = {
+      file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, publicUrl: true } },
+      section: { include: { schoolClass: true } },
+      publishedBy: { select: { id: true, fullName: true } },
+    };
+
+    const trimmedSearch = query.search?.trim();
+    if (trimmedSearch) {
+      const matched = await this.prisma.circular.findMany({
+        where,
+        orderBy: { circularDate: 'desc' },
+        include: includeCircular,
+      });
+      const sorted = sortBySearchPrefix(matched, trimmedSearch, (c) => [c.title, c.description]);
+      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
+    }
+
     const [items, total] = await Promise.all([
       this.prisma.circular.findMany({
         where,
         skip,
         take: limit,
         orderBy: { circularDate: 'desc' },
-        include: {
-          file: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, publicUrl: true } },
-          section: { include: { schoolClass: true } },
-          publishedBy: { select: { id: true, fullName: true } },
-        },
+        include: includeCircular,
       }),
       this.prisma.circular.count({ where }),
     ]);

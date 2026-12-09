@@ -10,6 +10,7 @@ import { ROUTES } from '@/constants';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ClassSection, SchoolClass, StudentRecord } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 import { PaymentStatusBadge } from '../components/PaymentStatusBadge';
 import { billingApi } from '../services/billing.api';
 import { FeeRecordItem } from '../types/billing.types';
@@ -161,7 +162,7 @@ export const StudentFeeStatusPage: React.FC = () => {
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return rows.filter((row) => {
+    const filtered = rows.filter((row) => {
       if (classId && row.classId !== classId) return false;
       if (sectionId && row.sectionId !== sectionId) return false;
       if (statusFilter && row.status !== statusFilter) return false;
@@ -173,6 +174,11 @@ export const StudentFeeStatusPage: React.FC = () => {
       }
       return true;
     });
+    return sortBySearchPrefix(filtered, search, (row) => [
+      row.student.fullName,
+      row.student.admissionNo,
+      row.student.rollNo,
+    ]);
   }, [rows, classId, sectionId, statusFilter, search]);
 
   return (

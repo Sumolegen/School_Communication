@@ -6,6 +6,7 @@ import { useAuth, useDebounce, usePermissions } from '@/hooks';
 import { billingApi, FeeRecordItem, PaymentStatusBadge } from '@/modules/billing';
 import { studentsService } from '@/services/students.service';
 import { StudentRecord } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 
 interface StudentSearchEntry {
   student: StudentRecord;
@@ -42,7 +43,7 @@ export const TopBarSearch: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const canViewBilling = user?.role === 'SUPER_ADMIN' || user?.role === 'BILLING_STAFF';
 
   useEffect(() => {
     if (open) {
@@ -98,12 +99,12 @@ export const TopBarSearch: React.FC = () => {
         )
       : hasPermission('STUDENT_VIEW')
         ? studentsService
-            .listStudents({ search: debouncedQuery, limit: 8 })
+            .listStudents({ search: debouncedQuery, limit: 15 })
             .then((r) => r.items)
             .catch(() => [] as StudentRecord[])
         : Promise.resolve([] as StudentRecord[]);
 
-    const feePromise = isSuperAdmin
+    const feePromise = canViewBilling
       ? billingApi
           .listFeeRecords({ search: debouncedQuery, limit: 100 })
           .then((r) => r.items)
@@ -120,10 +121,16 @@ export const TopBarSearch: React.FC = () => {
         else recordsByStudent.set(rec.studentId, [rec]);
       }
 
+      const rankedStudents = sortBySearchPrefix(stus, debouncedQuery, (s) => [
+        s.fullName,
+        s.admissionNo,
+        s.rollNo,
+      ]);
+
       setResults(
-        stus.map((stu) => ({
+        rankedStudents.map((stu) => ({
           student: stu,
-          feeStatus: isSuperAdmin ? computeStudentFeeStatus(recordsByStudent.get(stu.id) ?? []) : null,
+          feeStatus: canViewBilling ? computeStudentFeeStatus(recordsByStudent.get(stu.id) ?? []) : null,
         })),
       );
       setSearching(false);
@@ -132,12 +139,12 @@ export const TopBarSearch: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, hasPermission, isSuperAdmin, linkedStudents, open, user]);
+  }, [canViewBilling, debouncedQuery, hasPermission, linkedStudents, open, user]);
 
   const handleSelectStudent = (stu: StudentRecord) => {
     setOpen(false);
     setQuery('');
-    if (isSuperAdmin) {
+    if (canViewBilling) {
       navigate(`${ROUTES.BILLING_STUDENT_FEES}?studentId=${stu.id}`);
     } else {
       navigate(ROUTES.STUDENTS);

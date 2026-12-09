@@ -11,7 +11,7 @@ import { useAuth, useDebounce } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { auditLogsService } from '@/services/auditLogs.service';
 import { AuditLogEntry } from '@/types';
-import { formatDate } from '@/utils';
+import { formatDate, sortBySearchPrefix } from '@/utils';
 
 export const AuditLogsPage: React.FC = () => {
   const { user } = useAuth();
@@ -36,7 +36,13 @@ export const AuditLogsPage: React.FC = () => {
         entityType: entityType || undefined,
         search: debouncedSearch || undefined,
       });
-      setLogs(res.items);
+      setLogs(
+        sortBySearchPrefix(res.items, debouncedSearch, (l) => [
+          l.actorUser?.fullName,
+          l.action,
+          l.description,
+        ]),
+      );
       setTotalPages(res.meta.totalPages);
     } catch (err) {
       setError(getApiErrorMessage(err));

@@ -13,6 +13,7 @@ import { getApiErrorMessage } from '@/services/api';
 import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, SchoolClass } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 import { FeeFilter } from '../components/FeeFilter';
 import { FeeReceipt } from '../components/FeeReceipt';
 import { OutstandingFeeTable } from '../components/OutstandingFeeTable';
@@ -64,7 +65,14 @@ export const OutstandingFees: React.FC = () => {
         ...filter,
         search: debouncedSearch,
       });
-      setData(res);
+      setData({
+        ...res,
+        items: sortBySearchPrefix(res.items, debouncedSearch, (r) => [
+          r.studentName,
+          r.admissionNo,
+          r.feeCategory,
+        ]),
+      });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load outstanding fees.'));
     } finally {

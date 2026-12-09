@@ -12,7 +12,7 @@ import { RoleCode } from '@shared/enums';
 import { PermissionsGuard } from '@shared/guards/permissions.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
 import { AuthUser } from '@shared/interfaces';
-import { calculatePercentage, resolveGrade } from '@shared/utils';
+import { calculatePercentage, resolveGrade, sortBySearchPrefix } from '@shared/utils';
 
 function mockContext(user: AuthUser): ExecutionContext {
   return {
@@ -347,5 +347,32 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
     expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/students/classes/promote', 'POST'))).toThrow(
       ForbiddenException,
     );
+  });
+
+  it('sortBySearchPrefix places prefix matches before word-prefix and substring matches', () => {
+    const sample = [
+      { fullName: 'Vihaan Suresh', admissionNo: 'GV2026-006' },
+      { fullName: 'Pranav Aravind', admissionNo: 'GV2026-014' },
+      { fullName: 'Ananya Karthik', admissionNo: 'GV2026-005' },
+      { fullName: 'Aditya Venkatesh', admissionNo: 'GV2026-010' },
+    ];
+
+    const singleChar = sortBySearchPrefix(sample, 'a', (s) => [s.fullName, s.admissionNo]);
+    expect(singleChar.map((s) => s.fullName)).toEqual([
+      'Aditya Venkatesh',
+      'Ananya Karthik',
+      'Pranav Aravind',
+      'Vihaan Suresh',
+    ]);
+
+    const multiChar = sortBySearchPrefix(
+      [
+        { fullName: 'Pranav Aravind', admissionNo: 'GV2026-014' },
+        { fullName: 'Ananya Karthik', admissionNo: 'GV2026-005' },
+      ],
+      'ana',
+      (s) => [s.fullName, s.admissionNo],
+    );
+    expect(multiChar.map((s) => s.fullName)).toEqual(['Ananya Karthik', 'Pranav Aravind']);
   });
 });

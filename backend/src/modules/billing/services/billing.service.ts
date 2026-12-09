@@ -18,6 +18,7 @@ import {
   isVicePrincipalAllowedClass,
   normalizePagination,
   resolveEffectiveSchoolId,
+  sortBySearchPrefix,
   toDateOnly,
 } from '@shared/utils';
 import {
@@ -616,13 +617,27 @@ export class BillingService {
     if (filter.outstandingOnly === 'true') {
       where.balanceAmount = { gt: 0 };
     }
-    if (filter.search) {
-      const q = filter.search.trim();
+    const trimmedSearch = filter.search?.trim();
+    if (trimmedSearch) {
       where.OR = [
-        { studentName: { contains: q, mode: 'insensitive' } },
-        { admissionNo: { contains: q, mode: 'insensitive' } },
-        { feeCategory: { contains: q, mode: 'insensitive' } },
+        { studentName: { contains: trimmedSearch, mode: 'insensitive' } },
+        { admissionNo: { contains: trimmedSearch, mode: 'insensitive' } },
+        { feeCategory: { contains: trimmedSearch, mode: 'insensitive' } },
       ];
+      const matched = await this.prisma.feeRecord.findMany({
+        where,
+        orderBy: [{ updatedAt: 'desc' }, { studentName: 'asc' }],
+        include: {
+          schoolClass: { select: { id: true, name: true, displayOrder: true } },
+          _count: { select: { payments: true } },
+        },
+      });
+      const sorted = sortBySearchPrefix(matched, trimmedSearch, (r) => [
+        r.studentName,
+        r.admissionNo,
+        r.feeCategory,
+      ]);
+      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
     }
 
     const [total, items] = await Promise.all([
@@ -689,12 +704,11 @@ export class BillingService {
         : {}),
     };
 
-    const [total, items, allDue] = await Promise.all([
-      this.prisma.feeRecord.count({ where }),
+    const trimmedSearch = scopedFilter.search?.trim();
+    const [matchedItems, allDue] = await Promise.all([
       this.prisma.feeRecord.findMany({
         where,
-        skip,
-        take: limit,
+        ...(trimmedSearch ? {} : { skip, take: limit }),
         orderBy: [{ balanceAmount: 'desc' }, { studentName: 'asc' }],
         include: {
           schoolClass: { select: { id: true, name: true, displayOrder: true } },
@@ -707,6 +721,12 @@ export class BillingService {
         select: { studentId: true, balanceAmount: true, paymentStatus: true },
       }),
     ]);
+
+    const sortedItems = trimmedSearch
+      ? sortBySearchPrefix(matchedItems, trimmedSearch, (r) => [r.studentName, r.admissionNo, r.feeCategory])
+      : matchedItems;
+    const total = trimmedSearch ? sortedItems.length : await this.prisma.feeRecord.count({ where });
+    const items = trimmedSearch ? sortedItems.slice(skip, skip + limit) : sortedItems;
 
     const studentSet = new Set<string>();
     let totalOutstandingAmount = 0;

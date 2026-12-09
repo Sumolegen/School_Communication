@@ -14,6 +14,7 @@ import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks'
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ParentAccountRecord, SchoolClass, StudentRecord } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 
 export const ParentsPage: React.FC = () => {
   const { user } = useAuth();
@@ -63,7 +64,15 @@ export const ParentsPage: React.FC = () => {
         studentsService.listClasses(),
         studentsService.listStudents({ limit: 100 }),
       ]);
-      setParents(parentsRes.items);
+      setParents(
+        sortBySearchPrefix(parentsRes.items, debouncedSearch, (p) => [
+          p.fullName,
+          p.phone,
+          p.email,
+          ...p.parentLinks.map((l) => l.student.fullName),
+          ...p.parentLinks.map((l) => l.student.admissionNo),
+        ]),
+      );
       setTotalPages(parentsRes.meta.totalPages);
       setClasses(clsRes.filter((c) => c.isActive !== false));
       setAllStudents(stuRes.items.filter((s) => s.isActive));

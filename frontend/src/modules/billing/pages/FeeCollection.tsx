@@ -13,6 +13,7 @@ import { getApiErrorMessage } from '@/services/api';
 import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, PaginatedResponse, SchoolClass, StudentRecord } from '@/types';
+import { sortBySearchPrefix } from '@/utils';
 import { FeeFilter } from '../components/FeeFilter';
 import { FeeReceipt } from '../components/FeeReceipt';
 import { FeeRecordForm } from '../components/FeeRecordForm';
@@ -74,7 +75,14 @@ export const FeeCollection: React.FC = () => {
     setError(null);
     try {
       const res = await billingApi.listFeeRecords({ ...filter, search: debouncedSearch });
-      setData(res);
+      setData({
+        ...res,
+        items: sortBySearchPrefix(res.items, debouncedSearch, (r) => [
+          r.studentName,
+          r.admissionNo,
+          r.feeCategory,
+        ]),
+      });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to load fee collection records.'));
     } finally {

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { buildPaginatedResult, isVicePrincipalAllowedClass, normalizePagination, resolveEffectiveSchoolId } from '@shared/utils';
+import { buildPaginatedResult, isVicePrincipalAllowedClass, normalizePagination, resolveEffectiveSchoolId, sortBySearchPrefix } from '@shared/utils';
 import { AuditLogsQueryDto } from './audit-logs.dto';
 
 export interface RecordAuditLogInput {
@@ -138,6 +138,24 @@ export class AuditLogsService {
       if (query.actorUserId) where.actorUserId = query.actorUserId;
       if (query.actorRole) where.actorRole = query.actorRole;
       if (query.classId) where.classId = query.classId;
+    }
+
+    const trimmedSearch = query.search?.trim();
+    if (trimmedSearch) {
+      const matched = await this.prisma.auditLog.findMany({
+        where,
+        include: {
+          actorUser: { select: { id: true, fullName: true, phone: true, role: { select: { code: true, name: true } } } },
+          schoolClass: { select: { id: true, name: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      const sorted = sortBySearchPrefix(matched, trimmedSearch, (l) => [
+        l.actorUser?.fullName,
+        l.action,
+        l.description,
+      ]);
+      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
     }
 
     const [items, total] = await Promise.all([
