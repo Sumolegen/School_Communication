@@ -34,6 +34,7 @@ export const ROUTES = {
   BILLING_DASHBOARD: '/billing',
   BILLING_FEE_STRUCTURE: '/billing/fee-structure',
   BILLING_STUDENT_FEES: '/billing/student-fees',
+  BILLING_STUDENT_FEE_STATUS: '/billing/student-fee-status',
   BILLING_COLLECTION: '/billing/collection',
   BILLING_PAYMENT_HISTORY: '/billing/payment-history',
   BILLING_OUTSTANDING: '/billing/outstanding',

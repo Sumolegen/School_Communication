@@ -1,6 +1,7 @@
 export { BillingDashboard } from './pages/BillingDashboard';
 export { FeeStructure } from './pages/FeeStructure';
 export { StudentFeeDetails } from './pages/StudentFeeDetails';
+export { StudentFeeStatusPage } from './pages/StudentFeeStatusPage';
 export { FeeCollection } from './pages/FeeCollection';
 export { PaymentHistory } from './pages/PaymentHistory';
 export { OutstandingFees } from './pages/OutstandingFees';
