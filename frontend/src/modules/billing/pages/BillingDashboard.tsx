@@ -143,24 +143,10 @@ export const BillingDashboard: React.FC = () => {
                     {data.statusCounts.PAID}
                   </div>
                 </div>
-                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--warning-bg)' }}>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--warning-text)', fontWeight: 600 }}>
-                    PARTIALLY PAID
-                  </div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--warning-text)' }}>
-                    {data.statusCounts.PARTIALLY_PAID}
-                  </div>
-                </div>
                 <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--info-bg)' }}>
                   <div style={{ fontSize: '0.78rem', color: 'var(--info-text)', fontWeight: 600 }}>PENDING</div>
                   <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--info-text)' }}>
                     {data.statusCounts.PENDING}
-                  </div>
-                </div>
-                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--danger-bg)' }}>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--danger-text)', fontWeight: 600 }}>OVERPAID</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--danger-text)' }}>
-                    {data.statusCounts.OVERPAID}
                   </div>
                 </div>
               </div>
