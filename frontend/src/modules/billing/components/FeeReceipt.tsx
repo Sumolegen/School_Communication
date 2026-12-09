@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { Check, FileText, Layers, Printer, Receipt, Sparkles } from 'lucide-react';
+import { Check, FileText, LayoutGrid, Printer, Receipt, Sparkles } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { FeeReceiptData } from '../types/billing.types';
 import { formatCurrency, PAYMENT_METHOD_LABELS } from '../utils/billing.utils';
 import { PaymentDateTime } from './PaymentDateTime';
 import { PaymentStatusBadge } from './PaymentStatusBadge';
 
-export type BillTemplateId = 'classic' | 'modern' | 'thermal' | 'duplicate';
+export type BillTemplateId = 'classic' | 'modern' | 'thermal' | 'voucher';
 
 interface BillTemplateOption {
   id: BillTemplateId;
@@ -35,10 +35,10 @@ const BILL_TEMPLATES: BillTemplateOption[] = [
     icon: <Receipt size={16} />,
   },
   {
-    id: 'duplicate',
-    name: '4. Dual Copy',
-    subtitle: 'Student + Office copies',
-    icon: <Layers size={16} />,
+    id: 'voucher',
+    name: '4. Voucher Receipt',
+    subtitle: 'Structured accounts voucher',
+    icon: <LayoutGrid size={16} />,
   },
 ];
 
@@ -47,6 +47,24 @@ interface FeeReceiptProps {
   onClose?: () => void;
   defaultTemplate?: BillTemplateId;
 }
+
+const CLASSIC_TH_STYLE: React.CSSProperties = {
+  textAlign: 'left',
+  padding: '8px 8px',
+  fontSize: '0.73rem',
+  fontWeight: 700,
+  textTransform: 'uppercase',
+  letterSpacing: '0.03em',
+  color: '#475569',
+  background: '#f1f5f9',
+  borderBottom: '1px solid #cbd5e1',
+};
+
+const CLASSIC_TD_STYLE: React.CSSProperties = {
+  padding: '9px 8px',
+  fontSize: '0.84rem',
+  borderBottom: '1px solid #e2e8f0',
+};
 
 export const FeeReceipt: React.FC<FeeReceiptProps> = ({
   receipt,
@@ -126,10 +144,6 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
       * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
       body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: var(--text-primary); background: #fff; }
       .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-      .table-wrap { width: 100%; overflow: visible; }
-      .table { width: 100%; border-collapse: collapse; font-size: 13px; }
-      .table th, .table td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; }
-      .table th { background: #f1f5f9; color: #334155; font-weight: 700; font-size: 12px; }
       .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
       .badge-success { background: var(--success-bg); color: var(--success-text); }
       .badge-warning { background: var(--warning-bg); color: var(--warning-text); }
@@ -155,108 +169,6 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
     }, 150);
   };
 
-  const renderVoucherCopy = (copyLabel: string) => (
-    <div
-      style={{
-        border: '1.5px solid var(--brand-primary)',
-        borderRadius: 6,
-        padding: 16,
-        background: '#ffffff',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid var(--border-color)',
-          paddingBottom: 8,
-          marginBottom: 10,
-          gap: 8,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <strong style={{ color: 'var(--brand-primary)', fontSize: '1.02rem' }}>
-            {receipt.school?.name ?? 'School Fee Receipt'}
-          </strong>
-          {contactLine && <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{contactLine}</div>}
-        </div>
-        <div style={{ textAlign: 'right' }}>
-          <span
-            style={{
-              display: 'inline-block',
-              fontSize: '0.7rem',
-              fontWeight: 700,
-              padding: '2px 8px',
-              borderRadius: 999,
-              background: 'var(--bg-muted)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--brand-primary)',
-              marginBottom: 2,
-            }}
-          >
-            {copyLabel}
-          </span>
-          <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--brand-primary)' }}>
-            {receipt.receiptNumber}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid-2" style={{ fontSize: '0.8rem', marginBottom: 10, gap: 10 }}>
-        <div>
-          <div>
-            <strong>Student:</strong> {receipt.feeRecord?.studentName} ({receipt.feeRecord?.admissionNo})
-          </div>
-          <div>
-            <strong>Class:</strong> {receipt.feeRecord?.className} - {receipt.feeRecord?.sectionName} •{' '}
-            {receipt.feeRecord?.academicYearName}
-          </div>
-          <div>
-            <strong>Fee Category:</strong> {receipt.feeRecord?.feeCategory}
-          </div>
-        </div>
-        <div>
-          <div>
-            <strong>Method:</strong> {methodLabel} {receipt.referenceNumber ? `(${receipt.referenceNumber})` : ''}
-          </div>
-          <div>
-            <strong>Date/Time (IST):</strong> {receipt.paymentDate} {receipt.paymentTime}
-          </div>
-          <div>
-            <strong>Recorded By:</strong> {recordedByName}
-          </div>
-        </div>
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 10,
-          background: 'var(--bg-muted)',
-          padding: '8px 12px',
-          borderRadius: 6,
-          fontSize: '0.84rem',
-        }}
-      >
-        <div>
-          Final Fee: <strong>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</strong>
-        </div>
-        <div style={{ color: 'var(--success-text)' }}>
-          Amount Paid: <strong>{formatCurrency(receipt.amountPaid)}</strong>
-        </div>
-        <div>
-          Balance: <strong>{formatCurrency(receipt.feeRecord?.balanceAmount)}</strong>
-        </div>
-        <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>Authorized Signature: ______________</div>
-      </div>
-    </div>
-  );
-
   return (
     <div>
       {/* 4 Selectable Bill Templates */}
@@ -267,7 +179,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
             gap: 8,
           }}
         >
@@ -280,7 +192,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 onClick={() => setSelectedTemplate(tpl.id)}
                 style={{
                   textAlign: 'left',
-                  padding: '10px 12px',
+                  padding: '10px 10px',
                   borderRadius: 'var(--radius-sm)',
                   border: active ? '2px solid var(--brand-primary)' : '1px solid var(--border-color)',
                   background: active ? 'rgba(15, 41, 74, 0.06)' : '#ffffff',
@@ -288,7 +200,6 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 3,
-                  position: 'relative',
                 }}
               >
                 <div
@@ -296,32 +207,33 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
+                    gap: 4,
                     color: active ? 'var(--brand-primary)' : 'var(--text-primary)',
                     fontWeight: 700,
-                    fontSize: '0.84rem',
+                    fontSize: '0.82rem',
                   }}
                 >
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     {tpl.icon}
                     {tpl.name}
                   </span>
-                  {active && <Check size={15} color="var(--brand-primary)" />}
+                  {active && <Check size={14} color="var(--brand-primary)" style={{ flexShrink: 0 }} />}
                 </div>
-                <span style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{tpl.subtitle}</span>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{tpl.subtitle}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Live Preview of Selected Bill Receipt Template */}
+      {/* Live Single-Bill Preview */}
       <div ref={receiptPreviewRef}>
         {selectedTemplate === 'classic' && (
           <div
             className="card"
             style={{
               border: '2px solid var(--brand-primary)',
-              padding: 24,
+              padding: 20,
               background: '#ffffff',
             }}
           >
@@ -331,28 +243,28 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
                 borderBottom: '2px solid var(--border-color)',
-                paddingBottom: 14,
-                marginBottom: 16,
+                paddingBottom: 12,
+                marginBottom: 14,
                 gap: 12,
                 flexWrap: 'wrap',
               }}
             >
               <div>
-                <h2 style={{ margin: 0, color: 'var(--brand-primary)', fontSize: '1.25rem' }}>
+                <h2 style={{ margin: 0, color: 'var(--brand-primary)', fontSize: '1.22rem' }}>
                   {receipt.school?.name ?? 'School Fee Receipt'}
                 </h2>
                 {receipt.school?.address && (
-                  <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
                     {receipt.school.address}
                   </div>
                 )}
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 2 }}>{contactLine}</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>{contactLine}</div>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>
                   Official Fee Receipt
                 </div>
-                <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--brand-primary)' }}>
+                <div style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--brand-primary)' }}>
                   {receipt.receiptNumber}
                 </div>
                 <div style={{ marginTop: 4 }}>
@@ -366,9 +278,9 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               </div>
             </div>
 
-            <div className="grid-2" style={{ marginBottom: 16, fontSize: '0.88rem' }}>
+            <div className="grid-2" style={{ marginBottom: 14, fontSize: '0.86rem' }}>
               <div style={{ padding: 12, background: 'var(--bg-muted)', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, marginBottom: 4 }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, marginBottom: 4 }}>
                   STUDENT DETAILS
                 </div>
                 <div>
@@ -382,7 +294,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               </div>
 
               <div style={{ padding: 12, background: 'var(--bg-muted)', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 700, marginBottom: 4 }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 700, marginBottom: 4 }}>
                   PAYMENT ENTRY DETAILS
                 </div>
                 <div>Method: {methodLabel}</div>
@@ -395,28 +307,30 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               </div>
             </div>
 
-            <div className="table-wrap" style={{ marginBottom: 16 }}>
-              <table className="table">
+            <div style={{ marginBottom: 14 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                 <thead>
                   <tr>
-                    <th>Fee Category</th>
-                    <th>Total Fee</th>
-                    <th>Discount</th>
-                    <th>Final Fee</th>
-                    <th>This Receipt Paid</th>
-                    <th>Current Fee Balance</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '21%' }}>Category</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '15%' }}>Total</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '15%' }}>Discount</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '16%' }}>Final Fee</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '17%' }}>Paid Now</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '16%' }}>Balance</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
-                    <td style={{ fontWeight: 600 }}>{receipt.feeRecord?.feeCategory}</td>
-                    <td>{formatCurrency(receipt.feeRecord?.totalFeeAmount)}</td>
-                    <td>{formatCurrency(receipt.feeRecord?.discountAmount)}</td>
-                    <td>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</td>
-                    <td style={{ fontWeight: 700, color: 'var(--success-text)' }}>
+                    <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 600 }}>{receipt.feeRecord?.feeCategory}</td>
+                    <td style={CLASSIC_TD_STYLE}>{formatCurrency(receipt.feeRecord?.totalFeeAmount)}</td>
+                    <td style={CLASSIC_TD_STYLE}>{formatCurrency(receipt.feeRecord?.discountAmount)}</td>
+                    <td style={CLASSIC_TD_STYLE}>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</td>
+                    <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 700, color: 'var(--success-text)' }}>
                       {formatCurrency(receipt.amountPaid)}
                     </td>
-                    <td style={{ fontWeight: 700 }}>{formatCurrency(receipt.feeRecord?.balanceAmount)}</td>
+                    <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 700 }}>
+                      {formatCurrency(receipt.feeRecord?.balanceAmount)}
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -431,7 +345,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 gap: 12,
                 borderTop: '1px dashed var(--border-color)',
                 paddingTop: 12,
-                fontSize: '0.82rem',
+                fontSize: '0.8rem',
                 color: 'var(--text-secondary)',
               }}
             >
@@ -450,7 +364,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               border: '1px solid var(--border-color)',
               borderTop: '6px solid var(--brand-accent)',
               borderRadius: 10,
-              padding: 24,
+              padding: 22,
               background: '#ffffff',
             }}
           >
@@ -461,14 +375,22 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 alignItems: 'center',
                 gap: 14,
                 flexWrap: 'wrap',
-                marginBottom: 18,
+                marginBottom: 16,
               }}
             >
               <div>
-                <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.08em', color: 'var(--brand-accent)', textTransform: 'uppercase' }}>
+                <div
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.08em',
+                    color: 'var(--brand-accent)',
+                    textTransform: 'uppercase',
+                  }}
+                >
                   Fee Payment Receipt
                 </div>
-                <h2 style={{ margin: '2px 0 0', fontSize: '1.3rem', color: 'var(--brand-primary)' }}>
+                <h2 style={{ margin: '2px 0 0', fontSize: '1.28rem', color: 'var(--brand-primary)' }}>
                   {receipt.school?.name ?? 'School Fee Receipt'}
                 </h2>
                 {receipt.school?.address && (
@@ -648,32 +570,132 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
           </div>
         )}
 
-        {selectedTemplate === 'duplicate' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {renderVoucherCopy('STUDENT / PARENT COPY')}
+        {selectedTemplate === 'voucher' && (
+          <div
+            style={{
+              border: '1.5px solid var(--brand-primary)',
+              borderRadius: 6,
+              padding: 20,
+              background: '#ffffff',
+            }}
+          >
             <div
               style={{
-                borderTop: '2px dashed #94a3b8',
-                position: 'relative',
-                textAlign: 'center',
-                margin: '2px 0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                background: 'var(--brand-primary)',
+                color: '#ffffff',
+                padding: '10px 14px',
+                borderRadius: 4,
+                marginBottom: 14,
+                gap: 10,
+                flexWrap: 'wrap',
               }}
             >
-              <span
-                style={{
-                  position: 'relative',
-                  top: -10,
-                  background: '#ffffff',
-                  padding: '0 10px',
-                  fontSize: '0.72rem',
-                  color: 'var(--text-muted)',
-                  letterSpacing: '0.06em',
-                }}
-              >
-                ✂ CUT HERE — DUPLICATE OFFICE VOUCHER
-              </span>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
+                  {receipt.school?.name ?? 'School Fee Voucher'}
+                </div>
+                {contactLine && <div style={{ fontSize: '0.74rem', opacity: 0.85 }}>{contactLine}</div>}
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.7rem', letterSpacing: '0.07em', textTransform: 'uppercase', opacity: 0.85 }}>
+                  Payment Voucher
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{receipt.receiptNumber}</div>
+              </div>
             </div>
-            {renderVoucherCopy('SCHOOL OFFICE COPY')}
+
+            <div className="grid-2" style={{ fontSize: '0.84rem', marginBottom: 14, gap: 12 }}>
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 6, padding: 12 }}>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--brand-primary)', marginBottom: 4 }}>
+                  STUDENT PARTICULARS
+                </div>
+                <div>
+                  <strong>Name:</strong> {receipt.feeRecord?.studentName}
+                </div>
+                <div>
+                  <strong>Admission No:</strong> {receipt.feeRecord?.admissionNo}
+                </div>
+                <div>
+                  <strong>Class / Section:</strong> {receipt.feeRecord?.className} - {receipt.feeRecord?.sectionName}
+                </div>
+                <div>
+                  <strong>Academic Year:</strong> {receipt.feeRecord?.academicYearName}
+                </div>
+              </div>
+
+              <div style={{ border: '1px solid var(--border-color)', borderRadius: 6, padding: 12 }}>
+                <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--brand-primary)', marginBottom: 4 }}>
+                  PAYMENT PARTICULARS
+                </div>
+                <div>
+                  <strong>Date / Time (IST):</strong> {receipt.paymentDate} {receipt.paymentTime}
+                </div>
+                <div>
+                  <strong>Payment Mode:</strong> {methodLabel}
+                </div>
+                <div>
+                  <strong>Reference No:</strong> {receipt.referenceNumber || 'N/A'}
+                </div>
+                <div>
+                  <strong>Collected By:</strong> {recordedByName}
+                  {recordedByDesig}
+                </div>
+              </div>
+            </div>
+
+            <div
+              style={{
+                border: '1px solid var(--border-color)',
+                borderRadius: 6,
+                background: 'var(--bg-muted)',
+                padding: '12px 14px',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+                gap: 10,
+                fontSize: '0.84rem',
+                marginBottom: 14,
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Fee Head</div>
+                <strong>{receipt.feeRecord?.feeCategory}</strong>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Final Fee</div>
+                <strong>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</strong>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Amount Paid</div>
+                <strong style={{ color: 'var(--success-text)' }}>{formatCurrency(receipt.amountPaid)}</strong>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Balance Due</div>
+                <strong>{formatCurrency(receipt.feeRecord?.balanceAmount)}</strong>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+                borderTop: '1px solid var(--border-color)',
+                paddingTop: 10,
+                fontSize: '0.8rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span>Status:</span>
+                {receipt.feeRecord?.paymentStatus && <PaymentStatusBadge status={receipt.feeRecord.paymentStatus} />}
+              </div>
+              <div>Receiver&apos;s / Cashier&apos;s Signature: __________________</div>
+            </div>
           </div>
         )}
       </div>
