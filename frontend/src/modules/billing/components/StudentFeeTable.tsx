@@ -12,6 +12,11 @@ interface StudentFeeTableProps {
   onViewStudent?: (record: FeeRecordItem) => void;
   onEditRecord?: (record: FeeRecordItem) => void;
   canManage?: boolean;
+  selectable?: boolean;
+  selectedIds?: string[];
+  onToggleSelect?: (record: FeeRecordItem, checked: boolean) => void;
+  onToggleSelectAll?: (checked: boolean) => void;
+  hideRowPayButton?: boolean;
 }
 
 export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
@@ -20,8 +25,48 @@ export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
   onViewStudent,
   onEditRecord,
   canManage = false,
+  selectable = false,
+  selectedIds = [],
+  onToggleSelect,
+  onToggleSelectAll,
+  hideRowPayButton = false,
 }) => {
+  const unpaidRows = rows.filter((r) => r.balanceAmount > 0);
+  const allUnpaidSelected = unpaidRows.length > 0 && unpaidRows.every((r) => selectedIds.includes(r.id));
+
   const columns: TableColumn<FeeRecordItem>[] = [
+    ...(selectable
+      ? [
+          {
+            key: 'select',
+            header: onToggleSelectAll ? (
+              <input
+                type="checkbox"
+                aria-label="Select all unpaid terms"
+                checked={allUnpaidSelected}
+                disabled={unpaidRows.length === 0}
+                onChange={(e) => onToggleSelectAll(e.target.checked)}
+              />
+            ) : (
+              'Select'
+            ),
+            render: (r: FeeRecordItem) => {
+              const isPaid = r.balanceAmount <= 0;
+              const isChecked = selectedIds.includes(r.id);
+              return (
+                <input
+                  type="checkbox"
+                  aria-label={`Select ${r.feeCategory}`}
+                  checked={isChecked}
+                  disabled={isPaid}
+                  title={isPaid ? `${r.feeCategory} is already paid` : `Select ${r.feeCategory}`}
+                  onChange={(e) => onToggleSelect?.(r, e.target.checked)}
+                />
+              );
+            },
+          } as TableColumn<FeeRecordItem>,
+        ]
+      : []),
     {
       key: 'student',
       header: 'Student',
@@ -107,7 +152,7 @@ export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
               <Eye size={14} /> Details
             </Button>
           )}
-          {canManage && onRecordPayment && (
+          {canManage && !hideRowPayButton && onRecordPayment && (
             <Button type="button" size="sm" variant="accent" onClick={() => onRecordPayment(r)}>
               <CreditCard size={14} /> Pay
             </Button>

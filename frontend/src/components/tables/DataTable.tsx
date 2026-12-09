@@ -3,7 +3,7 @@ import { EmptyState } from '@/components/cards/EmptyState';
 
 export interface TableColumn<T> {
   key: string;
-  header: string;
+  header: React.ReactNode;
   render: (row: T) => React.ReactNode;
 }
 

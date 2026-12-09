@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Plus, UserCheck } from 'lucide-react';
+import { CreditCard, Plus, UserCheck } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
+import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
@@ -28,6 +29,7 @@ import {
   FeeRecordItem,
   FeeStructureItem,
   PaymentAuditRecordItem,
+  PaymentMethod,
   PaymentRecordItem,
   RecordPaymentPayload,
   StudentFeeDetailsResponse,
@@ -60,7 +62,9 @@ export const StudentFeeDetails: React.FC = () => {
 
   const [feeModalOpen, setFeeModalOpen] = useState(false);
   const [editingFeeRecord, setEditingFeeRecord] = useState<FeeRecordItem | null>(null);
-  const [collectingForRecord, setCollectingForRecord] = useState<FeeRecordItem | null>(null);
+  const [collectingRecords, setCollectingRecords] = useState<FeeRecordItem[]>([]);
+  const [selectedFeeRecordIds, setSelectedFeeRecordIds] = useState<string[]>([]);
+  const [paidTermsSummary, setPaidTermsSummary] = useState<Array<{ term: string; amountPaid: number; receiptId: string; receiptNumber: string }> | null>(null);
   const [editingPayment, setEditingPayment] = useState<PaymentRecordItem | null>(null);
   const [receipt, setReceipt] = useState<FeeReceiptData | null>(null);
   const [auditModalData, setAuditModalData] = useState<{
@@ -133,6 +137,8 @@ export const StudentFeeDetails: React.FC = () => {
 
   const handleSelectStudent = (stuId: string) => {
     setSelectedStudentId(stuId);
+    setSelectedFeeRecordIds([]);
+    setPaidTermsSummary(null);
     if (stuId) {
       setSearchParams({ studentId: stuId }, { replace: true });
     }
@@ -155,11 +161,49 @@ export const StudentFeeDetails: React.FC = () => {
 
   const handleRecordPayment = async (payload: RecordPaymentPayload) => {
     const res = await billingApi.recordPayment(payload);
-    showToast('success', `Payment ${res.payment.receiptNumber} recorded at ${res.payment.paymentDate} ${res.payment.paymentTime}.`);
-    setCollectingForRecord(null);
+    const termName = res.feeRecord.feeCategory;
+    showToast('success', `Paid ${termName} (${res.payment.receiptNumber}).`);
+    setCollectingRecords([]);
+    setSelectedFeeRecordIds([]);
+    setPaidTermsSummary([
+      {
+        term: termName,
+        amountPaid: res.payment.amountPaid,
+        receiptId: res.payment.id,
+        receiptNumber: res.payment.receiptNumber,
+      },
+    ]);
     await loadStudentDetails(selectedStudentId);
     const fullReceipt = await billingApi.getReceipt(res.payment.id);
     setReceipt(fullReceipt);
+  };
+
+  const handleRecordBatchPayments = async (
+    records: FeeRecordItem[],
+    paymentInfo: { paymentMethod: PaymentMethod; referenceNumber?: string; remarks?: string },
+  ) => {
+    const paidResults: Array<{ term: string; amountPaid: number; receiptId: string; receiptNumber: string }> = [];
+    for (const rec of records) {
+      if (rec.balanceAmount <= 0) continue;
+      const res = await billingApi.recordPayment({
+        feeRecordId: rec.id,
+        amountPaid: rec.balanceAmount,
+        paymentMethod: paymentInfo.paymentMethod,
+        referenceNumber: paymentInfo.referenceNumber,
+        remarks: paymentInfo.remarks,
+      });
+      paidResults.push({
+        term: rec.feeCategory,
+        amountPaid: res.payment.amountPaid,
+        receiptId: res.payment.id,
+        receiptNumber: res.payment.receiptNumber,
+      });
+    }
+    showToast('success', `Recorded payment for ${paidResults.map((p) => p.term).join(', ')}.`);
+    setCollectingRecords([]);
+    setSelectedFeeRecordIds([]);
+    setPaidTermsSummary(paidResults);
+    await loadStudentDetails(selectedStudentId);
   };
 
   const handleUpdatePayment = async (paymentId: string, payload: UpdatePaymentPayload) => {
@@ -278,7 +322,26 @@ export const StudentFeeDetails: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <PaymentStatusBadge status={details.summary.paymentStatus} />
+              {(() => {
+                const simpleStatus =
+                  details.feeRecords.length > 0 && details.summary.balanceAmount <= 0 ? 'PAID' : 'PENDING';
+                const paidTerms = Array.from(
+                  new Set(
+                    details.feeRecords
+                      .filter((rec) => Number(rec.amountPaid) > 0)
+                      .map((rec) => rec.feeCategory?.trim())
+                      .filter((cat): cat is string => Boolean(cat)),
+                  ),
+                );
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                    <PaymentStatusBadge status={simpleStatus} />
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                      Term Paid: <strong>{paidTerms.length > 0 ? paidTerms.join(', ') : 'None'}</strong>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -291,20 +354,82 @@ export const StudentFeeDetails: React.FC = () => {
             paymentCount={details.summary.totalPaymentsCount}
           />
 
-          <h3 style={{ margin: '0 0 10px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
-            Fee Records Breakdown
-          </h3>
-          <div style={{ marginBottom: 24 }}>
-            <StudentFeeTable
-              rows={details.feeRecords}
-              canManage={canManage}
-              onRecordPayment={(rec) => setCollectingForRecord(rec)}
-              onEditRecord={(rec) => {
-                setEditingFeeRecord(rec);
-                setFeeModalOpen(true);
-              }}
-            />
-          </div>
+          {(() => {
+            const unpaidRecords = details.feeRecords.filter((r) => r.balanceAmount > 0);
+            const selectedPayRecords = unpaidRecords.filter((r) => selectedFeeRecordIds.includes(r.id));
+            const selectedPayTotal = selectedPayRecords.reduce((sum, r) => sum + Number(r.balanceAmount ?? 0), 0);
+
+            return (
+              <>
+                {paidTermsSummary && paidTermsSummary.length > 0 && (
+                  <div
+                    className="card"
+                    style={{
+                      marginBottom: 14,
+                      borderLeft: '4px solid var(--brand-accent)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong>Terms Paid:</strong>
+                      {paidTermsSummary.map((item) => (
+                        <Badge key={item.receiptId} variant="success">
+                          {item.term} ({formatCurrency(item.amountPaid)})
+                        </Badge>
+                      ))}
+                    </div>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setPaidTermsSummary(null)}>
+                      Dismiss
+                    </Button>
+                  </div>
+                )}
+
+                <h3 style={{ margin: '0 0 10px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
+                  Fee Records Breakdown
+                </h3>
+                <div style={{ marginBottom: 24 }}>
+                  <StudentFeeTable
+                    rows={details.feeRecords}
+                    canManage={canManage}
+                    selectable={canManage}
+                    selectedIds={selectedFeeRecordIds}
+                    hideRowPayButton
+                    onToggleSelect={(rec, checked) =>
+                      setSelectedFeeRecordIds((prev) =>
+                        checked ? (prev.includes(rec.id) ? prev : [...prev, rec.id]) : prev.filter((id) => id !== rec.id),
+                      )
+                    }
+                    onToggleSelectAll={(checked) =>
+                      setSelectedFeeRecordIds(checked ? unpaidRecords.map((r) => r.id) : [])
+                    }
+                    onEditRecord={(rec) => {
+                      setEditingFeeRecord(rec);
+                      setFeeModalOpen(true);
+                    }}
+                  />
+                  {canManage && details.feeRecords.length > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                      <Button
+                        type="button"
+                        variant="accent"
+                        disabled={selectedPayRecords.length === 0}
+                        onClick={() => setCollectingRecords(selectedPayRecords)}
+                      >
+                        <CreditCard size={16} />{' '}
+                        {selectedPayRecords.length > 0
+                          ? `Pay (${selectedPayRecords.map((r) => r.feeCategory).join(', ')} • ${formatCurrency(selectedPayTotal)})`
+                          : 'Pay'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </>
+            );
+          })()}
 
           <h3 style={{ margin: '0 0 10px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
             Student Payment History (IST)
@@ -344,15 +469,16 @@ export const StudentFeeDetails: React.FC = () => {
       </Modal>
 
       <Modal
-        open={Boolean(collectingForRecord)}
+        open={collectingRecords.length > 0}
         title="Record Manual Payment"
-        onClose={() => setCollectingForRecord(null)}
+        onClose={() => setCollectingRecords([])}
       >
-        {collectingForRecord && (
+        {collectingRecords.length > 0 && (
           <PaymentRecordForm
-            feeRecord={collectingForRecord}
+            feeRecords={collectingRecords}
             onRecordPayment={handleRecordPayment}
-            onCancel={() => setCollectingForRecord(null)}
+            onRecordBatchPayments={handleRecordBatchPayments}
+            onCancel={() => setCollectingRecords([])}
           />
         )}
       </Modal>

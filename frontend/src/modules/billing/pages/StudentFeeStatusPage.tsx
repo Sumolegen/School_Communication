@@ -4,7 +4,6 @@ import { ArrowLeft, Search } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
-import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { ROUTES } from '@/constants';
@@ -13,10 +12,10 @@ import { studentsService } from '@/services/students.service';
 import { ClassSection, SchoolClass, StudentRecord } from '@/types';
 import { PaymentStatusBadge } from '../components/PaymentStatusBadge';
 import { billingApi } from '../services/billing.api';
-import { BillingPaymentStatus, FeeRecordItem } from '../types/billing.types';
-import { formatCurrency } from '../utils/billing.utils';
+import { FeeRecordItem } from '../types/billing.types';
+import { FEE_STRUCTURE_TERMS } from '../utils/billing.utils';
 
-type StudentComputedStatus = BillingPaymentStatus | 'NO_FEE';
+type StudentSimpleFeeStatus = 'PAID' | 'PENDING';
 
 interface StudentFeeStatusRow {
   student: StudentRecord;
@@ -24,25 +23,16 @@ interface StudentFeeStatusRow {
   className: string;
   sectionId: string;
   sectionName: string;
-  status: StudentComputedStatus;
-  finalFeeAmount: number;
-  amountPaid: number;
-  balanceAmount: number;
-  recordCount: number;
+  status: StudentSimpleFeeStatus;
 }
 
 function roundMoney(value: number): number {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-function computeOverallStatus(records: FeeRecordItem[]): {
-  status: StudentComputedStatus;
-  finalFeeAmount: number;
-  amountPaid: number;
-  balanceAmount: number;
-} {
+function computeOverallStatus(records: FeeRecordItem[]): StudentSimpleFeeStatus {
   if (records.length === 0) {
-    return { status: 'NO_FEE', finalFeeAmount: 0, amountPaid: 0, balanceAmount: 0 };
+    return 'PENDING';
   }
 
   let finalTotal = 0;
@@ -51,22 +41,8 @@ function computeOverallStatus(records: FeeRecordItem[]): {
     finalTotal += Number(r.finalFeeAmount ?? 0);
     paidTotal += Number(r.amountPaid ?? 0);
   }
-  const finalFeeAmount = roundMoney(finalTotal);
-  const amountPaid = roundMoney(paidTotal);
-  const balanceAmount = roundMoney(finalFeeAmount - amountPaid);
-
-  let status: BillingPaymentStatus;
-  if (balanceAmount < 0) {
-    status = 'OVERPAID';
-  } else if (balanceAmount === 0) {
-    status = 'PAID';
-  } else if (amountPaid > 0) {
-    status = 'PARTIALLY_PAID';
-  } else {
-    status = 'PENDING';
-  }
-
-  return { status, finalFeeAmount, amountPaid, balanceAmount };
+  const balanceAmount = roundMoney(roundMoney(finalTotal) - roundMoney(paidTotal));
+  return balanceAmount <= 0 ? 'PAID' : 'PENDING';
 }
 
 async function fetchAllStudents(): Promise<StudentRecord[]> {
@@ -113,7 +89,8 @@ export const StudentFeeStatusPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [classId, setClassId] = useState('');
   const [sectionId, setSectionId] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StudentComputedStatus | ''>('');
+  const [termFilter, setTermFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StudentSimpleFeeStatus | ''>('');
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +137,7 @@ export const StudentFeeStatusPage: React.FC = () => {
   const rows = useMemo<StudentFeeStatusRow[]>(() => {
     const recordsByStudent = new Map<string, FeeRecordItem[]>();
     for (const rec of feeRecords) {
+      if (termFilter && rec.feeCategory !== termFilter) continue;
       const list = recordsByStudent.get(rec.studentId);
       if (list) {
         list.push(rec);
@@ -170,21 +148,16 @@ export const StudentFeeStatusPage: React.FC = () => {
 
     return students.map((stu) => {
       const studentRecords = recordsByStudent.get(stu.id) ?? [];
-      const metrics = computeOverallStatus(studentRecords);
       return {
         student: stu,
         classId: stu.section?.classId ?? stu.section?.schoolClass?.id ?? '',
         className: stu.section?.schoolClass?.name ?? '',
         sectionId: stu.sectionId ?? stu.section?.id ?? '',
         sectionName: stu.section?.name ?? '',
-        status: metrics.status,
-        finalFeeAmount: metrics.finalFeeAmount,
-        amountPaid: metrics.amountPaid,
-        balanceAmount: metrics.balanceAmount,
-        recordCount: studentRecords.length,
+        status: computeOverallStatus(studentRecords),
       };
     });
-  }, [feeRecords, students]);
+  }, [feeRecords, students, termFilter]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -220,7 +193,7 @@ export const StudentFeeStatusPage: React.FC = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'minmax(200px, 1.6fr) repeat(3, minmax(140px, 1fr))',
+            gridTemplateColumns: 'minmax(200px, 1.5fr) repeat(4, minmax(125px, 1fr))',
             gap: 12,
           }}
         >
@@ -286,16 +259,27 @@ export const StudentFeeStatusPage: React.FC = () => {
 
           <select
             className="select"
+            aria-label="Filter by Term"
+            value={termFilter}
+            onChange={(e) => setTermFilter(e.target.value)}
+          >
+            <option value="">All Terms</option>
+            {FEE_STRUCTURE_TERMS.map((term) => (
+              <option key={term} value={term}>
+                {term}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
             aria-label="Filter by Fee Status"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as StudentComputedStatus | '')}
+            onChange={(e) => setStatusFilter(e.target.value as StudentSimpleFeeStatus | '')}
           >
             <option value="">All Statuses</option>
             <option value="PAID">Paid</option>
             <option value="PENDING">Pending</option>
-            <option value="PARTIALLY_PAID">Partially Paid</option>
-            <option value="OVERPAID">Overpaid</option>
-            <option value="NO_FEE">No Fee Record</option>
           </select>
         </div>
       </div>
@@ -328,40 +312,16 @@ export const StudentFeeStatusPage: React.FC = () => {
                 cursor: 'pointer',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
-                <div style={{ minWidth: 124, display: 'flex', alignItems: 'center' }}>
-                  {row.status === 'NO_FEE' ? (
-                    <Badge variant="default">NO FEE</Badge>
-                  ) : (
-                    <PaymentStatusBadge status={row.status} />
-                  )}
+              <div>
+                <div style={{ fontWeight: 700, color: 'var(--brand-primary)', fontSize: '0.96rem' }}>
+                  {row.student.fullName}
                 </div>
-                <div>
-                  <div style={{ fontWeight: 700, color: 'var(--brand-primary)', fontSize: '0.96rem' }}>
-                    {row.student.fullName}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                    {row.className} {row.sectionName} • Adm: {row.student.admissionNo}
-                  </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  {row.className} {row.sectionName} • Adm: {row.student.admissionNo}
                 </div>
               </div>
 
-              <div style={{ textAlign: 'right', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                {row.recordCount > 0 ? (
-                  <>
-                    <div>
-                      Paid: <strong>{formatCurrency(row.amountPaid)}</strong> / {formatCurrency(row.finalFeeAmount)}
-                    </div>
-                    {row.balanceAmount > 0 && (
-                      <div style={{ color: '#b91c1c', fontWeight: 600 }}>
-                        Due: {formatCurrency(row.balanceAmount)}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <span style={{ color: 'var(--text-muted)' }}>No fee records yet</span>
-                )}
-              </div>
+              <PaymentStatusBadge status={row.status} />
             </div>
           ))}
         </div>

@@ -14,25 +14,39 @@ import { PaymentDateTime } from './PaymentDateTime';
 
 interface PaymentRecordFormProps {
   feeRecord?: FeeRecordItem | null;
+  feeRecords?: FeeRecordItem[];
   existingPayment?: PaymentRecordItem | null;
   onRecordPayment?: (payload: RecordPaymentPayload) => Promise<void>;
+  onRecordBatchPayments?: (
+    records: FeeRecordItem[],
+    details: { paymentMethod: PaymentMethod; referenceNumber?: string; remarks?: string },
+  ) => Promise<void>;
   onUpdatePayment?: (paymentId: string, payload: UpdatePaymentPayload) => Promise<void>;
   onCancel: () => void;
 }
 
 export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
   feeRecord,
+  feeRecords,
   existingPayment,
   onRecordPayment,
+  onRecordBatchPayments,
   onUpdatePayment,
   onCancel,
 }) => {
   const isEditing = Boolean(existingPayment);
+  const selectedList = feeRecords && feeRecords.length > 0 ? feeRecords : feeRecord ? [feeRecord] : [];
+  const isBatchMulti = !isEditing && selectedList.length > 1;
+  const activeSingleRecord = !isBatchMulti ? (selectedList[0] ?? feeRecord ?? null) : null;
+  const batchTotalAmount = selectedList.reduce((sum, r) => sum + Number(r.balanceAmount ?? 0), 0);
+
   const initialAmount = existingPayment
     ? String(existingPayment.amountPaid)
-    : feeRecord && feeRecord.balanceAmount > 0
-      ? String(feeRecord.balanceAmount)
-      : '';
+    : isBatchMulti
+      ? String(batchTotalAmount)
+      : activeSingleRecord && activeSingleRecord.balanceAmount > 0
+        ? String(activeSingleRecord.balanceAmount)
+        : '';
 
   const [amountPaid, setAmountPaid] = useState(initialAmount);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
@@ -46,13 +60,15 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
 
   const amountNum = Number(amountPaid || 0);
   const remainingAfterPayment =
-    !isEditing && feeRecord ? feeRecord.balanceAmount - (Number.isFinite(amountNum) ? amountNum : 0) : null;
+    !isEditing && !isBatchMulti && activeSingleRecord
+      ? activeSingleRecord.balanceAmount - (Number.isFinite(amountNum) ? amountNum : 0)
+      : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
+    if (!isBatchMulti && (!Number.isFinite(amountNum) || amountNum <= 0)) {
       setError('Payment amount must be greater than zero.');
       return;
     }
@@ -72,9 +88,15 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
           remarks: remarks.trim() || null,
           reason: reason.trim(),
         });
-      } else if (feeRecord && onRecordPayment) {
+      } else if (isBatchMulti && onRecordBatchPayments) {
+        await onRecordBatchPayments(selectedList, {
+          paymentMethod,
+          referenceNumber: referenceNumber.trim() || undefined,
+          remarks: remarks.trim() || undefined,
+        });
+      } else if (activeSingleRecord && onRecordPayment) {
         await onRecordPayment({
-          feeRecordId: feeRecord.id,
+          feeRecordId: activeSingleRecord.id,
           amountPaid: amountNum,
           paymentMethod,
           referenceNumber: referenceNumber.trim() || undefined,
@@ -90,7 +112,44 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
 
   return (
     <form onSubmit={handleSubmit}>
-      {feeRecord && !isEditing && (
+      {isBatchMulti && (
+        <div
+          style={{
+            padding: 14,
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-muted)',
+            marginBottom: 14,
+            fontSize: '0.86rem',
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: 6 }}>
+            {selectedList[0].studentName} ({selectedList[0].admissionNo}) — Selected Terms
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+            {selectedList.map((rec) => (
+              <div key={rec.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{rec.feeCategory}</span>
+                <strong>{formatCurrency(rec.balanceAmount)}</strong>
+              </div>
+            ))}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              borderTop: '1px solid var(--border-color)',
+              paddingTop: 6,
+              color: 'var(--brand-primary)',
+              fontWeight: 700,
+            }}
+          >
+            <span>Total Amount</span>
+            <span>{formatCurrency(batchTotalAmount)}</span>
+          </div>
+        </div>
+      )}
+
+      {!isBatchMulti && activeSingleRecord && !isEditing && (
         <div
           style={{
             padding: 14,
@@ -102,15 +161,15 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <div>
-              <strong>{feeRecord.studentName}</strong> ({feeRecord.admissionNo})
+              <strong>{activeSingleRecord.studentName}</strong> ({activeSingleRecord.admissionNo})
               <div style={{ color: 'var(--text-secondary)' }}>
-                {feeRecord.className} - {feeRecord.sectionName} • {feeRecord.feeCategory}
+                {activeSingleRecord.className} - {activeSingleRecord.sectionName} • {activeSingleRecord.feeCategory}
               </div>
             </div>
             <div style={{ textAlign: 'right' }}>
-              <div>Final Fee: {formatCurrency(feeRecord.finalFeeAmount)}</div>
+              <div>Final Fee: {formatCurrency(activeSingleRecord.finalFeeAmount)}</div>
               <div style={{ color: 'var(--warning-text)', fontWeight: 700 }}>
-                Balance Due: {formatCurrency(feeRecord.balanceAmount)}
+                Balance Due: {formatCurrency(activeSingleRecord.balanceAmount)}
               </div>
             </div>
           </div>
@@ -144,31 +203,33 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
         </div>
       )}
 
-      <FormField label="Amount Paid (INR)" required>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input
-            type="number"
-            min="0.01"
-            step="0.01"
-            className="input"
-            value={amountPaid}
-            onChange={(e) => setAmountPaid(e.target.value)}
-            placeholder="Enter amount received"
-            required
-          />
-          {!isEditing && feeRecord && feeRecord.balanceAmount > 0 && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setAmountPaid(String(feeRecord.balanceAmount))}
-              style={{ whiteSpace: 'nowrap' }}
-            >
-              Pay Full ({formatCurrency(feeRecord.balanceAmount)})
-            </Button>
-          )}
-        </div>
-      </FormField>
+      {!isBatchMulti && (
+        <FormField label="Amount Paid (INR)" required>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="number"
+              min="0.01"
+              step="0.01"
+              className="input"
+              value={amountPaid}
+              onChange={(e) => setAmountPaid(e.target.value)}
+              placeholder="Enter amount received"
+              required
+            />
+            {!isEditing && activeSingleRecord && activeSingleRecord.balanceAmount > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setAmountPaid(String(activeSingleRecord.balanceAmount))}
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                Pay Full ({formatCurrency(activeSingleRecord.balanceAmount)})
+              </Button>
+            )}
+          </div>
+        </FormField>
+      )}
 
       {remainingAfterPayment !== null && amountNum > 0 && (
         <div
