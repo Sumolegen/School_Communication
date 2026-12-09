@@ -213,6 +213,10 @@ export const StudentFeeDetails: React.FC = () => {
     setSelectedFeeRecordIds([]);
     setPaidTermsSummary(paidResults);
     await loadStudentDetails(selectedStudentId);
+    if (paidResults.length > 0) {
+      const firstReceipt = await billingApi.getReceipt(paidResults[0].receiptId);
+      setReceipt(firstReceipt);
+    }
   };
 
   const handleUpdatePayment = async (paymentId: string, payload: UpdatePaymentPayload) => {
@@ -485,7 +489,7 @@ export const StudentFeeDetails: React.FC = () => {
 
       <Modal
         open={collectingRecords.length > 0}
-        title="Record Manual Payment"
+        title="Record Payment"
         onClose={() => setCollectingRecords([])}
       >
         {collectingRecords.length > 0 && (

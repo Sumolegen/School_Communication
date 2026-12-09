@@ -342,7 +342,7 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={submitting}>
-          {submitting ? 'Recording...' : isEditing ? 'Save Adjustment & Audit Log' : 'Record Manual Payment'}
+          {submitting ? 'Recording...' : isEditing ? 'Save Adjustment & Audit Log' : 'Record Payment'}
         </Button>
       </div>
     </form>

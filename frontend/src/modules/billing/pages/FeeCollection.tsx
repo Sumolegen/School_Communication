@@ -199,7 +199,7 @@ export const FeeCollection: React.FC = () => {
 
       <Modal
         open={Boolean(collectingRecord)}
-        title="Record Manual Payment"
+        title="Record Payment"
         onClose={() => setCollectingRecord(null)}
       >
         {collectingRecord && (
