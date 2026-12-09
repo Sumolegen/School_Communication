@@ -52,7 +52,7 @@ export class PaymentHistoryService {
   ): Promise<string[] | null> {
     this.assertStaffBillingRole(user);
 
-    if (isFullSchoolAdmin(user)) {
+    if (isFullSchoolAdmin(user) || user.role === RoleCode.BILLING_STAFF) {
       return requestedClassId ? [requestedClassId] : null;
     }
 

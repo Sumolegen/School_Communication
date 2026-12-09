@@ -1,4 +1,4 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Query } from '@nestjs/common';
 import { AllowCrossTenant } from '@shared/decorators/school-scoped.decorator';
 import { CurrentUser } from '@shared/decorators/current-user.decorator';
 import { RoleCode } from '@shared/enums';
@@ -18,6 +18,9 @@ export class DashboardController {
   @AllowCrossTenant()
   @Get()
   getRoleDashboard(@CurrentUser() user: AuthUser, @Query('studentId') studentId?: string) {
+    if (user.role === RoleCode.BILLING_STAFF) {
+      throw new ForbiddenException('Billing Staff can only access the Billing module.');
+    }
     if (
       user.role === RoleCode.SUPER_ADMIN ||
       user.role === RoleCode.PRINCIPAL ||

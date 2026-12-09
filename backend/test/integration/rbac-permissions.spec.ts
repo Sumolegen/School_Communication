@@ -287,7 +287,7 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
     expect(result.items[0].staffAssignments.map((a: { id: string }) => a.id)).toEqual(['a1']);
   });
 
-  it('BillingController restricts billing endpoints strictly to SUPER_ADMIN', () => {
+  it('BillingController grants billing endpoint access strictly to SUPER_ADMIN and BILLING_STAFF', () => {
     const realReflector = new Reflector();
     const billingMethods = [
       BillingController.prototype.getDashboard,
@@ -304,7 +304,48 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
         handler,
         BillingController,
       ]);
-      expect(allowedRoles).toEqual([RoleCode.SUPER_ADMIN]);
+      expect(allowedRoles).toEqual([RoleCode.SUPER_ADMIN, RoleCode.BILLING_STAFF]);
     }
+  });
+
+  it('RolesGuard restricts BILLING_STAFF strictly to Billing module and read-only billing lookup routes', () => {
+    const rolesGuard = new RolesGuard(reflector);
+    const billingStaff: AuthUser = {
+      userId: 'user-billing-1',
+      schoolId: 'school-a',
+      role: RoleCode.BILLING_STAFF,
+      permissions: ['BILLING_VIEW', 'BILLING_MANAGE', 'BILLING_REPORT_VIEW'],
+      phone: '9876500001',
+      fullName: 'Sunil',
+      staffId: 'staff-billing-1',
+      linkedStudentIds: [],
+      assignedSectionIds: [],
+    };
+
+    const makeHttpCtx = (url: string, method = 'GET'): ExecutionContext =>
+      ({
+        getHandler: () => (() => undefined),
+        getClass: () => class Dummy {},
+        switchToHttp: () => ({ getRequest: () => ({ user: billingStaff, url, method }) }),
+      }) as unknown as ExecutionContext;
+
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue([RoleCode.SUPER_ADMIN, RoleCode.BILLING_STAFF]);
+    expect(rolesGuard.canActivate(makeHttpCtx('/api/v1/billing/dashboard', 'GET'))).toBe(true);
+    expect(rolesGuard.canActivate(makeHttpCtx('/api/v1/billing/payments', 'POST'))).toBe(true);
+
+    jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
+    expect(rolesGuard.canActivate(makeHttpCtx('/api/v1/students/profiles?limit=100', 'GET'))).toBe(true);
+    expect(rolesGuard.canActivate(makeHttpCtx('/api/v1/students/classes', 'GET'))).toBe(true);
+    expect(rolesGuard.canActivate(makeHttpCtx('/api/v1/academic-years', 'GET'))).toBe(true);
+
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/dashboard', 'GET'))).toThrow(ForbiddenException);
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/staff', 'GET'))).toThrow(ForbiddenException);
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/announcements', 'GET'))).toThrow(ForbiddenException);
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/attendance', 'GET'))).toThrow(ForbiddenException);
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/academics/marks', 'GET'))).toThrow(ForbiddenException);
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/students/profiles', 'POST'))).toThrow(ForbiddenException);
+    expect(() => rolesGuard.canActivate(makeHttpCtx('/api/v1/students/classes/promote', 'POST'))).toThrow(
+      ForbiddenException,
+    );
   });
 });

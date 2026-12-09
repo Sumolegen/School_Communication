@@ -72,64 +72,82 @@ export const TopBar: React.FC = () => {
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-        <Link
-          to={ROUTES.NOTIFICATIONS}
-          style={{
-            position: 'relative',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 38,
-            height: 38,
-            borderRadius: '50%',
-            background: 'var(--bg-muted)',
-            color: 'var(--brand-primary)',
-          }}
-          aria-label="Notifications"
-        >
-          <Bell size={18} />
-          {unreadCount > 0 && (
-            <span
-              style={{
-                position: 'absolute',
-                top: -2,
-                right: -2,
-                minWidth: 18,
-                height: 18,
-                padding: '0 4px',
-                borderRadius: 999,
-                background: 'var(--brand-accent)',
-                color: '#ffffff',
-                fontSize: '0.7rem',
-                fontWeight: 700,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
-          )}
-        </Link>
+        {user?.role !== 'BILLING_STAFF' && (
+          <Link
+            to={ROUTES.NOTIFICATIONS}
+            style={{
+              position: 'relative',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 38,
+              height: 38,
+              borderRadius: '50%',
+              background: 'var(--bg-muted)',
+              color: 'var(--brand-primary)',
+            }}
+            aria-label="Notifications"
+          >
+            <Bell size={18} />
+            {unreadCount > 0 && (
+              <span
+                style={{
+                  position: 'absolute',
+                  top: -2,
+                  right: -2,
+                  minWidth: 18,
+                  height: 18,
+                  padding: '0 4px',
+                  borderRadius: 999,
+                  background: 'var(--brand-accent)',
+                  color: '#ffffff',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
+              </span>
+            )}
+          </Link>
+        )}
 
-        <Link
-          to={ROUTES.PROFILE}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}
-        >
-          <Avatar name={user?.fullName ?? 'User'} size={34} />
-          <div style={{ lineHeight: 1.2 }}>
-            <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-              {user?.fullName}
-            </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-              {user ? ROLE_LABELS[user.role] : ''}
+        {user?.role === 'BILLING_STAFF' ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Avatar name={user?.fullName ?? 'User'} size={34} />
+            <div style={{ lineHeight: 1.2 }}>
+              <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                {user?.fullName}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                {ROLE_LABELS[user.role]}
+              </div>
             </div>
           </div>
-        </Link>
+        ) : (
+          <Link
+            to={ROUTES.PROFILE}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none' }}
+          >
+            <Avatar name={user?.fullName ?? 'User'} size={34} />
+            <div style={{ lineHeight: 1.2 }}>
+              <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                {user?.fullName}
+              </div>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                {user ? ROLE_LABELS[user.role] : ''}
+              </div>
+            </div>
+          </Link>
+        )}
 
-        <Link to={ROUTES.PROFILE} className="btn btn-outline" style={{ padding: '7px 10px' }} title="Profile & Settings">
-          <User size={16} />
-        </Link>
+        {user?.role !== 'BILLING_STAFF' && (
+          <Link to={ROUTES.PROFILE} className="btn btn-outline" style={{ padding: '7px 10px' }} title="Profile & Settings">
+            <User size={16} />
+          </Link>
+        )}
 
         <button
           type="button"

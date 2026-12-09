@@ -50,7 +50,7 @@ export async function assertClassAccess(
     throw new ForbiddenException('Cross-school class access is denied.');
   }
 
-  if (isFullSchoolAdmin(user)) {
+  if (isFullSchoolAdmin(user) || user.role === RoleCode.BILLING_STAFF) {
     return schoolClass;
   }
 

@@ -6,6 +6,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   SCHOOL_ADMIN: 'School Admin',
   VICE_PRINCIPAL: 'Vice Principal',
   SECRETARY: 'Secretary Staff',
+  BILLING_STAFF: 'Billing Staff',
   TEACHER: 'Teacher',
   PARENT: 'Parent',
   STUDENT: 'Student',
@@ -13,6 +14,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
 
 export const ADMIN_ROLES: RoleCode[] = ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN'];
 export const PRINCIPAL_ROLES: RoleCode[] = ['SUPER_ADMIN', 'PRINCIPAL', 'SCHOOL_ADMIN'];
+export const BILLING_ACCESS_ROLES: RoleCode[] = ['SUPER_ADMIN', 'BILLING_STAFF'];
 export const MANAGEMENT_ROLES: RoleCode[] = [
   'SUPER_ADMIN',
   'PRINCIPAL',

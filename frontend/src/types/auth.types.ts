@@ -4,6 +4,7 @@ export type RoleCode =
   | 'SCHOOL_ADMIN'
   | 'VICE_PRINCIPAL'
   | 'SECRETARY'
+  | 'BILLING_STAFF'
   | 'TEACHER'
   | 'PARENT'
   | 'STUDENT';

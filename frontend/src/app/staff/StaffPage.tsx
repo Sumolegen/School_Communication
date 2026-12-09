@@ -546,6 +546,7 @@ export const StaffPage: React.FC = () => {
           >
             <option value="">All Authorized Staff</option>
             <option value="TEACHER">Teachers</option>
+            {isPrincipal && <option value="BILLING_STAFF">Billing Staff</option>}
             {(isPrincipal || isVicePrincipal) && <option value="SECRETARY">Secretary Staff</option>}
             {isPrincipal && <option value="VICE_PRINCIPAL">Vice Principal</option>}
             {isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
@@ -597,6 +598,9 @@ export const StaffPage: React.FC = () => {
                   ) : (
                     'Unassigned'
                   );
+                }
+                if (rc === 'BILLING_STAFF') {
+                  return <Badge variant="accent">Billing Module Only</Badge>;
                 }
                 if (rc === 'VICE_PRINCIPAL') {
                   return <Badge variant="accent">LKG – Class 8</Badge>;
@@ -706,7 +710,7 @@ export const StaffPage: React.FC = () => {
       {/* Add Staff / Teacher Modal */}
       <Modal open={staffModal} title="Add Staff / Teacher" onClose={() => setStaffModal(false)}>
         <form onSubmit={handleCreateStaff}>
-          {canManageHierarchy && (
+          {(canManageHierarchy || canCreateOrEditTeachers) && (
             <FormField label="Staff Role" required>
               <select
                 className="select"
@@ -717,13 +721,15 @@ export const StaffPage: React.FC = () => {
                   if (r === 'PRINCIPAL') setDesignation('Principal');
                   else if (r === 'VICE_PRINCIPAL') setDesignation('Vice Principal');
                   else if (r === 'SECRETARY') setDesignation('Secretary Staff');
+                  else if (r === 'BILLING_STAFF') setDesignation('Billing Staff');
                   else setDesignation('Subject Teacher');
                 }}
               >
                 <option value="TEACHER">Teacher</option>
-                <option value="SECRETARY">Secretary Staff</option>
-                {isSuperAdmin && <option value="VICE_PRINCIPAL">Vice Principal</option>}
-                {isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
+                <option value="BILLING_STAFF">Billing Staff</option>
+                {canManageHierarchy && <option value="SECRETARY">Secretary Staff</option>}
+                {canManageHierarchy && isSuperAdmin && <option value="VICE_PRINCIPAL">Vice Principal</option>}
+                {canManageHierarchy && isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
               </select>
             </FormField>
           )}
@@ -900,6 +906,7 @@ export const StaffPage: React.FC = () => {
                 <option value="PRINCIPAL">Principal</option>
                 <option value="VICE_PRINCIPAL">Vice Principal</option>
                 <option value="SECRETARY">Secretary Staff</option>
+                <option value="BILLING_STAFF">Billing Staff</option>
                 <option value="TEACHER">Teacher</option>
               </select>
             </FormField>

@@ -100,6 +100,11 @@ const ROLE_DEFAULT_PERMISSIONS: Record<RoleCode, string[]> = {
     'ANALYTICS_VIEW',
     'MESSAGE_SEND',
   ],
+  BILLING_STAFF: [
+    'BILLING_VIEW',
+    'BILLING_MANAGE',
+    'BILLING_REPORT_VIEW',
+  ],
   TEACHER: [
     'STUDENT_VIEW',
     'ANNOUNCEMENT_PUBLISH',
@@ -159,6 +164,7 @@ async function main() {
     SCHOOL_ADMIN: { name: 'School Administrator', description: 'Full school administrator role' },
     VICE_PRINCIPAL: { name: 'Vice Principal', description: 'Reports to Principal; manages LKG to Class 8 and monitors Secretaries 1-3' },
     SECRETARY: { name: 'Secretary Staff', description: 'Manages students, parents, and records within assigned classes' },
+    BILLING_STAFF: { name: 'Billing Staff', description: 'Accesses only the Billing module for fee structures, collections, receipts, and reports' },
     TEACHER: { name: 'Teacher', description: 'Manages assigned sections, attendance, homework, and marks' },
     PARENT: { name: 'Parent', description: 'Views linked children profile, attendance, and academic progress' },
     STUDENT: { name: 'Student', description: 'Views own profile, timetable, homework, and marks' },
@@ -503,6 +509,68 @@ async function main() {
         });
       }
     }
+  }
+
+  // Billing Staff accounts (Sunil & Ram) — strict Billing-module-only access
+  const billingStaffConfigs = [
+    {
+      phone: '9876543225',
+      employeeCode: 'BILL-001',
+      fullName: 'Sunil',
+      email: 'sunil.billing@greenvalley.edu.in',
+      designation: 'Billing Staff',
+    },
+    {
+      phone: '9876543226',
+      employeeCode: 'BILL-002',
+      fullName: 'Ram',
+      email: 'ram.billing@greenvalley.edu.in',
+      designation: 'Billing Staff',
+    },
+  ];
+
+  for (const cfg of billingStaffConfigs) {
+    const billingUser = await prisma.user.upsert({
+      where: { schoolId_phone: { schoolId: school.id, phone: cfg.phone } },
+      update: {
+        roleId: roleRecords.BILLING_STAFF,
+        fullName: cfg.fullName,
+        email: cfg.email,
+        isActive: true,
+        isPreRegistered: true,
+      },
+      create: {
+        schoolId: school.id,
+        roleId: roleRecords.BILLING_STAFF,
+        phone: cfg.phone,
+        pinOrPasswordHash: defaultPinHash,
+        fullName: cfg.fullName,
+        email: cfg.email,
+        isPreRegistered: true,
+        isActive: true,
+      },
+    });
+
+    await prisma.staffProfile.upsert({
+      where: { userId: billingUser.id },
+      update: {
+        employeeCode: cfg.employeeCode,
+        designation: cfg.designation,
+        reportsToId: principalProfile.id,
+        isTeacher: false,
+        isActive: true,
+      },
+      create: {
+        schoolId: school.id,
+        userId: billingUser.id,
+        employeeCode: cfg.employeeCode,
+        designation: cfg.designation,
+        qualification: 'B.Com., Accounts',
+        isTeacher: false,
+        reportsToId: principalProfile.id,
+        isActive: true,
+      },
+    });
   }
 
   // Ensure existing Teacher, Parent, Student sample records exist

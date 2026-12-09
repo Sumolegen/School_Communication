@@ -23,7 +23,7 @@ export const NotificationsProvider: React.FC<{ children: React.ReactNode }> = ({
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const refreshUnreadCount = useCallback(async () => {
-    if (!auth?.isAuthenticated) {
+    if (!auth?.isAuthenticated || auth.user?.role === 'BILLING_STAFF') {
       setUnreadCount(0);
       setRecentNotifications([]);
       return;
@@ -35,16 +35,16 @@ export const NotificationsProvider: React.FC<{ children: React.ReactNode }> = ({
     } catch {
       // Ignore silent background polling failure
     }
-  }, [auth?.isAuthenticated]);
+  }, [auth?.isAuthenticated, auth?.user?.role]);
 
   useEffect(() => {
     void refreshUnreadCount();
-    if (!auth?.isAuthenticated) return;
+    if (!auth?.isAuthenticated || auth.user?.role === 'BILLING_STAFF') return;
     const timer = window.setInterval(() => {
       void refreshUnreadCount();
     }, 30000);
     return () => window.clearInterval(timer);
-  }, [auth?.isAuthenticated, refreshUnreadCount]);
+  }, [auth?.isAuthenticated, auth?.user?.role, refreshUnreadCount]);
 
   const markRead = useCallback(async (id: string) => {
     setRecentNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));

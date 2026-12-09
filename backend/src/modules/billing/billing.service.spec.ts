@@ -368,5 +368,42 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
       const result = await billingService.listFeeRecords({}, parentEnabled);
       expect(result.items).toHaveLength(1);
     });
+
+    it('grants BILLING_STAFF full-school billing access within their own school only', async () => {
+      const billingStaff = makeUser({
+        userId: 'usr-billing-1',
+        role: RoleCode.BILLING_STAFF,
+        fullName: 'Sunil',
+        assignedClassIds: [],
+      });
+      const mockPrisma = {
+        feeRecord: {
+          count: jest.fn().mockResolvedValue(2),
+          findMany: jest.fn().mockResolvedValue([
+            { id: 'fee-1', schoolId, studentId: 'stu-1' },
+            { id: 'fee-2', schoolId, studentId: 'stu-2' },
+          ]),
+        },
+        schoolClass: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'cls-12',
+            schoolId: 'other-school-id',
+            name: 'Class 12',
+            displayOrder: 14,
+            isActive: true,
+          }),
+        },
+      } as unknown as PrismaService;
+      const auditLogs = { log: jest.fn() } as unknown as AuditLogsService;
+      const billingService = new BillingService(mockPrisma, auditLogs);
+
+      const list = await billingService.listFeeRecords({}, billingStaff);
+      expect(list.items).toHaveLength(2);
+
+      // Cross-school class access remains strictly denied for BILLING_STAFF
+      await expect(billingService.listFeeRecords({ classId: 'cls-12' }, billingStaff)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
   });
 });

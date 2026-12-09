@@ -20,7 +20,7 @@ import { PaymentHistoryService } from '../services/payment-history.service';
 
 @ApiTags('Billing')
 @ApiBearerAuth('bearer')
-@Roles(RoleCode.SUPER_ADMIN)
+@Roles(RoleCode.SUPER_ADMIN, RoleCode.BILLING_STAFF)
 @Controller('billing')
 export class BillingController {
   constructor(

@@ -71,7 +71,7 @@ export class BillingService {
   ): Promise<string[] | null> {
     this.assertStaffBillingRole(user);
 
-    if (isFullSchoolAdmin(user)) {
+    if (isFullSchoolAdmin(user) || user.role === RoleCode.BILLING_STAFF) {
       if (requestedClassId) {
         await assertClassAccess(this.prisma, user, requestedClassId);
         return [requestedClassId];

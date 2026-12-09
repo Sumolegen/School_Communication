@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ToastContainer } from '@/components/common/ToastContainer';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { RoleGuard } from '@/components/navigation/RoleGuard';
-import { ADMIN_ROLES, MANAGEMENT_ROLES, ROUTES, STAFF_OR_ADMIN_ROLES } from '@/constants';
+import { ADMIN_ROLES, BILLING_ACCESS_ROLES, MANAGEMENT_ROLES, ROUTES, STAFF_OR_ADMIN_ROLES } from '@/constants';
 import { AcademicsProvider } from '@/state/academics/AcademicsContext';
 import { AttendanceProvider } from '@/state/attendance/AttendanceContext';
 import { AuthProvider } from '@/state/auth/AuthContext';
@@ -138,7 +138,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_DASHBOARD}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <BillingDashboard />
                       </RoleGuard>
                     }
@@ -146,7 +146,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_FEE_STRUCTURE}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <FeeStructure />
                       </RoleGuard>
                     }
@@ -154,7 +154,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_COLLECTION}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <FeeCollection />
                       </RoleGuard>
                     }
@@ -162,7 +162,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_STUDENT_FEES}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <StudentFeeDetails />
                       </RoleGuard>
                     }
@@ -170,7 +170,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_STUDENT_FEE_STATUS}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <StudentFeeStatusPage />
                       </RoleGuard>
                     }
@@ -178,7 +178,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_PAYMENT_HISTORY}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <PaymentHistory />
                       </RoleGuard>
                     }
@@ -186,7 +186,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_OUTSTANDING}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <OutstandingFees />
                       </RoleGuard>
                     }
@@ -194,7 +194,7 @@ export const App: React.FC = () => (
                   <Route
                     path={ROUTES.BILLING_REPORTS}
                     element={
-                      <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                      <RoleGuard allowedRoles={BILLING_ACCESS_ROLES}>
                         <FeeReports />
                       </RoleGuard>
                     }

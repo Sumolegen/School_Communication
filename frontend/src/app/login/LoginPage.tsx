@@ -60,13 +60,15 @@ export const LoginPage: React.FC = () => {
     setError(null);
     setSubmitting(true);
     try {
-      await loginWithPin({
+      const session = await loginWithPin({
         schoolCode: schoolCode.trim() || undefined,
         phone: phone.trim(),
         pinOrPassword,
       });
       showToast('success', 'Signed in successfully.');
-      navigate(ROUTES.DASHBOARD, { replace: true });
+      navigate(session.user.role === 'BILLING_STAFF' ? ROUTES.BILLING_DASHBOARD : ROUTES.DASHBOARD, {
+        replace: true,
+      });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to sign in. Verify your school code, mobile number, and PIN.'));
     } finally {
@@ -97,13 +99,15 @@ export const LoginPage: React.FC = () => {
     setError(null);
     setSubmitting(true);
     try {
-      await verifyOtp({
+      const session = await verifyOtp({
         schoolCode: schoolCode.trim() || undefined,
         phone: phone.trim(),
         otp: otp.trim(),
       });
       showToast('success', 'OTP verified. Welcome!');
-      navigate(ROUTES.DASHBOARD, { replace: true });
+      navigate(session.user.role === 'BILLING_STAFF' ? ROUTES.BILLING_DASHBOARD : ROUTES.DASHBOARD, {
+        replace: true,
+      });
     } catch (err) {
       setError(getApiErrorMessage(err, 'OTP verification failed.'));
     } finally {
