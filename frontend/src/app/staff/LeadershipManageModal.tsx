@@ -23,7 +23,7 @@ interface Props {
   targetRole: 'PRINCIPAL' | 'VICE_PRINCIPAL';
   currentLeader: LeadershipSummary | null;
   onClose: () => void;
-  onSuccess: (createdPin?: { name: string; phone: string; pin: string }) => Promise<void>;
+  onSuccess: () => Promise<void>;
 }
 
 type ModalMode = 'edit' | 'assign_existing' | 'create';
@@ -116,7 +116,12 @@ export const LeadershipManageModal: React.FC<Props> = ({
         await onSuccess();
         onClose();
       } else {
-        const res = await staffService.createStaff({
+        const trimmedPin = pinOrPassword.trim();
+        if (!trimmedPin || trimmedPin.length < 4) {
+          showToast('error', 'Login PIN / Password is required (minimum 4 characters).');
+          return;
+        }
+        await staffService.createStaff({
           fullName: fullName.trim(),
           phone: phone.trim(),
           email: email.trim() || undefined,
@@ -125,14 +130,10 @@ export const LeadershipManageModal: React.FC<Props> = ({
           qualification: qualification.trim() || undefined,
           roleCode: targetRole as RoleCode,
           isTeacher: false,
-          pinOrPassword: pinOrPassword.trim() || undefined,
+          pinOrPassword: trimmedPin,
         });
         showToast('success', `${roleLabel} created and assigned.`);
-        await onSuccess(
-          res.temporaryPin
-            ? { name: res.user.fullName, phone: res.user.phone ?? phone.trim(), pin: res.temporaryPin }
-            : undefined,
-        );
+        await onSuccess();
         onClose();
       }
     } catch (err) {
@@ -284,13 +285,16 @@ export const LeadershipManageModal: React.FC<Props> = ({
               </FormField>
             </div>
             {mode === 'create' && (
-              <FormField label="Login PIN / Password (auto-generated if blank)">
+              <FormField label="Login PIN / Password" required>
                 <input
                   className="input"
                   type="password"
                   value={pinOrPassword}
                   onChange={(e) => setPinOrPassword(e.target.value)}
-                  placeholder="Leave blank to auto-generate temporary PIN"
+                  placeholder="Enter login PIN or password (min 4 characters)"
+                  minLength={4}
+                  maxLength={32}
+                  required
                 />
               </FormField>
             )}

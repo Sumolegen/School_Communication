@@ -13,7 +13,6 @@ import { AuthUser } from '@shared/interfaces';
 import {
   assertStudentAccess,
   buildPaginatedResult,
-  generateTemporaryPin,
   getStudentOrParentSectionIds,
   hashSecret,
   isFullSchoolAdmin,
@@ -391,6 +390,11 @@ export class StaffService {
       throw new ForbiddenException('Only Platform Super Admin can create or assign Principal and Vice Principal accounts.');
     }
 
+    const rawSecret = dto.pinOrPassword?.trim();
+    if (!rawSecret || rawSecret.length < 4) {
+      throw new BadRequestException('Login PIN / Password is required (minimum 4 characters).');
+    }
+
     const cleanPhone = dto.phone.replace(/[\s\-+]/g, '');
     const assignedClassIds = Array.from(new Set(dto.assignedClassIds ?? []));
 
@@ -437,7 +441,6 @@ export class StaffService {
       reportsToId = principalProfile?.id ?? null;
     }
 
-    const rawSecret = dto.pinOrPassword?.trim() || generateTemporaryPin(6);
     const pinHash = await hashSecret(rawSecret);
     const isTeacher = targetRoleCode === RoleCode.TEACHER ? (dto.isTeacher ?? true) : false;
 
@@ -494,10 +497,7 @@ export class StaffService {
       metadata: { roleCode: targetRoleCode, assignedClassIds },
     });
 
-    return {
-      ...this.mapStaffRecord(created),
-      temporaryPin: !dto.pinOrPassword ? rawSecret : undefined,
-    };
+    return this.mapStaffRecord(created);
   }
 
   async update(id: string, dto: UpdateStaffDto, user: AuthUser) {

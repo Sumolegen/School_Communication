@@ -70,7 +70,6 @@ export const StaffPage: React.FC = () => {
   const [deletingStaff, setDeletingStaff] = useState<StaffMember | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingBusy, setDeletingBusy] = useState(false);
-  const [createdPinBanner, setCreatedPinBanner] = useState<{ name: string; phone: string; pin: string } | null>(null);
 
   const [newRoleCode, setNewRoleCode] = useState<RoleCode>('TEACHER');
   const [fullName, setFullName] = useState('');
@@ -163,8 +162,14 @@ export const StaffPage: React.FC = () => {
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedPin = pinOrPassword.trim();
+    if (!trimmedPin || trimmedPin.length < 4) {
+      showToast('error', 'Login PIN / Password is required (minimum 4 characters).');
+      return;
+    }
+
     try {
-      const res = await staffService.createStaff({
+      await staffService.createStaff({
         fullName: fullName.trim(),
         phone: phone.trim(),
         email: email.trim() || undefined,
@@ -173,12 +178,9 @@ export const StaffPage: React.FC = () => {
         qualification: qualification.trim() || undefined,
         roleCode: newRoleCode,
         isTeacher: newRoleCode === 'TEACHER',
-        pinOrPassword: pinOrPassword.trim() || undefined,
+        pinOrPassword: trimmedPin,
         ...(newRoleCode === 'SECRETARY' ? { assignedClassIds: selectedSecretaryClassIds } : {}),
       });
-      if (res.temporaryPin) {
-        setCreatedPinBanner({ name: res.user.fullName, phone: res.user.phone ?? phone, pin: res.temporaryPin });
-      }
       showToast('success', `${ROLE_LABELS[newRoleCode]} added successfully.`);
       setStaffModal(false);
       setFullName('');
@@ -354,6 +356,7 @@ export const StaffPage: React.FC = () => {
                 onClick={() => {
                   setNewRoleCode('TEACHER');
                   setDesignation('Subject Teacher');
+                  setPinOrPassword('');
                   setSelectedSecretaryClassIds([]);
                   setStaffModal(true);
                   void loadAssignMetadataLazy();
@@ -365,30 +368,6 @@ export const StaffPage: React.FC = () => {
           </>
         }
       />
-
-      {createdPinBanner && (
-        <div
-          className="card"
-          style={{
-            marginBottom: 16,
-            borderLeft: '4px solid var(--brand-accent)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-          }}
-        >
-          <div>
-            <strong>Temporary Login PIN Generated for {createdPinBanner.name}:</strong>{' '}
-            <span>
-              Mobile: <code>{createdPinBanner.phone}</code> • Temporary PIN: <code>{createdPinBanner.pin}</code>
-            </span>
-          </div>
-          <Button size="sm" variant="outline" onClick={() => setCreatedPinBanner(null)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
 
       {/* Organizational Hierarchy Overview */}
       {showHierarchyView && hierarchy && (
@@ -757,13 +736,16 @@ export const StaffPage: React.FC = () => {
               <input className="input" value={qualification} onChange={(e) => setQualification(e.target.value)} />
             </FormField>
           </div>
-          <FormField label="Login PIN / Password (auto-generated if blank)">
+          <FormField label="Login PIN / Password" required>
             <input
               className="input"
               type="password"
               value={pinOrPassword}
               onChange={(e) => setPinOrPassword(e.target.value)}
-              placeholder="Leave blank to auto-generate temporary PIN"
+              placeholder="Enter login PIN or password (min 4 characters)"
+              minLength={4}
+              maxLength={32}
+              required
             />
           </FormField>
 
@@ -972,8 +954,7 @@ export const StaffPage: React.FC = () => {
             return summary;
           })()}
           onClose={() => setLeadershipModalRole(null)}
-          onSuccess={async (pinInfo) => {
-            if (pinInfo) setCreatedPinBanner(pinInfo);
+          onSuccess={async () => {
             await loadData(true);
           }}
         />

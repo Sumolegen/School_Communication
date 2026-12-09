@@ -382,6 +382,7 @@ describe('Staff Hierarchy, RBAC & Class Access Controls', () => {
           employeeCode: 'SEC-999',
           designation: 'Secretary Staff',
           roleCode: RoleCode.SECRETARY,
+          pinOrPassword: '1234',
         },
         vicePrincipalUser,
       ),
@@ -402,6 +403,22 @@ describe('Staff Hierarchy, RBAC & Class Access Controls', () => {
           designation: 'Secretary',
           roleCode: RoleCode.SECRETARY,
           assignedClassIds: ['cls-12'],
+          pinOrPassword: '1234',
+        },
+        principalUser,
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    // Staff creation strictly requires an explicit PIN/password without auto-generation
+    await expect(
+      staffService.create(
+        {
+          fullName: 'Missing Pin Teacher',
+          phone: '9888000333',
+          employeeCode: 'TCH-999',
+          designation: 'Teacher',
+          roleCode: RoleCode.TEACHER,
+          pinOrPassword: '   ',
         },
         principalUser,
       ),
@@ -600,6 +617,7 @@ describe('Staff Hierarchy, RBAC & Class Access Controls', () => {
           employeeCode: 'VP-002',
           designation: 'Vice Principal',
           roleCode: RoleCode.VICE_PRINCIPAL,
+          pinOrPassword: '1234',
         },
         principalUser,
       ),

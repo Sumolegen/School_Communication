@@ -121,9 +121,9 @@ export const staffService = {
     reportsToId?: string;
     assignedClassIds?: string[];
     isTeacher?: boolean;
-    pinOrPassword?: string;
+    pinOrPassword: string;
   }) => {
-    const { data } = await apiClient.post<StaffMember & { temporaryPin?: string }>('/staff', payload, {
+    const { data } = await apiClient.post<StaffMember>('/staff', payload, {
       timeout: STAFF_REQUEST_TIMEOUT_MS,
     });
     clearStaffCache();

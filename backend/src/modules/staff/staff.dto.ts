@@ -1,4 +1,17 @@
-import { IsArray, IsBoolean, IsEmail, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+  Min,
+} from 'class-validator';
 import { RoleCode } from '@shared/enums';
 import { IsPhoneNumberString } from '@shared/validators/is-phone.validator';
 
@@ -40,9 +53,10 @@ export class CreateStaffDto {
   @IsBoolean()
   isTeacher?: boolean;
 
-  @IsOptional()
   @IsString()
-  pinOrPassword?: string;
+  @IsNotEmpty({ message: 'Login PIN / Password is required.' })
+  @Length(4, 32, { message: 'Login PIN / Password must be between 4 and 32 characters.' })
+  pinOrPassword!: string;
 }
 
 export class UpdateStaffDto {
