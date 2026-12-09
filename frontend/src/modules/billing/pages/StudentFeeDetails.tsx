@@ -130,6 +130,15 @@ export const StudentFeeDetails: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const paramId = searchParams.get('studentId');
+    if (paramId && paramId !== selectedStudentId) {
+      setSelectedStudentId(paramId);
+      setSelectedFeeRecordIds([]);
+      setPaidTermsSummary(null);
+    }
+  }, [searchParams, selectedStudentId]);
+
+  useEffect(() => {
     if (selectedStudentId) {
       void loadStudentDetails(selectedStudentId);
     }
@@ -438,6 +447,12 @@ export const StudentFeeDetails: React.FC = () => {
             rows={details.payments}
             canManage={canManage}
             showAuditAction={!isParent}
+            studentFallback={{
+              fullName: details.student.fullName,
+              admissionNo: details.student.admissionNo,
+              className: details.student.section.schoolClass.name,
+              sectionName: details.student.section.name,
+            }}
             onViewReceipt={handleViewReceipt}
             onEditPayment={canManage ? (p) => setEditingPayment(p) : undefined}
             onViewAudit={!isParent ? handleViewAudit : undefined}

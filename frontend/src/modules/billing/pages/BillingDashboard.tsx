@@ -132,8 +132,16 @@ export const BillingDashboard: React.FC = () => {
               </select>
             </div>
 
-            <Button type="button" variant="outline" size="sm" onClick={() => setFilter({})} style={{ height: 42 }}>
-              <RotateCcw size={14} /> Reset Filters
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setFilter({})}
+              style={{ height: 42, padding: '0 12px' }}
+              title="Reset Filters"
+              aria-label="Reset Filters"
+            >
+              <RotateCcw size={15} />
             </Button>
           </div>
 

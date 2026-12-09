@@ -14,6 +14,12 @@ interface PaymentHistoryTableProps {
   onViewAudit?: (payment: PaymentRecordItem) => void;
   canManage?: boolean;
   showAuditAction?: boolean;
+  studentFallback?: {
+    fullName: string;
+    admissionNo: string;
+    className?: string;
+    sectionName?: string;
+  };
 }
 
 export const PaymentHistoryTable: React.FC<PaymentHistoryTableProps> = ({
@@ -23,6 +29,7 @@ export const PaymentHistoryTable: React.FC<PaymentHistoryTableProps> = ({
   onViewAudit,
   canManage = false,
   showAuditAction = true,
+  studentFallback,
 }) => {
   const columns: TableColumn<PaymentRecordItem>[] = [
     {
@@ -47,14 +54,24 @@ export const PaymentHistoryTable: React.FC<PaymentHistoryTableProps> = ({
     {
       key: 'student',
       header: 'Student',
-      render: (p) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{p.feeRecord?.studentName ?? 'Student'}</div>
-          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-            {p.feeRecord?.admissionNo ?? ''} • {p.feeRecord?.className ?? ''} {p.feeRecord?.sectionName ?? ''}
+      render: (p) => {
+        const studentName = p.feeRecord?.studentName ?? studentFallback?.fullName ?? 'Student';
+        const admissionNo = p.feeRecord?.admissionNo ?? studentFallback?.admissionNo ?? '';
+        const classLabel = [
+          p.feeRecord?.className ?? studentFallback?.className,
+          p.feeRecord?.sectionName ?? studentFallback?.sectionName,
+        ]
+          .filter(Boolean)
+          .join(' ');
+        const subline = [admissionNo, classLabel].filter(Boolean).join(' • ');
+
+        return (
+          <div>
+            <div style={{ fontWeight: 600 }}>{studentName}</div>
+            {subline && <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>{subline}</div>}
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       key: 'category',
@@ -98,20 +115,44 @@ export const PaymentHistoryTable: React.FC<PaymentHistoryTableProps> = ({
       key: 'actions',
       header: 'Actions',
       render: (p) => (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', alignItems: 'center' }}>
           {onViewReceipt && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onViewReceipt(p)}>
-              <Printer size={14} /> Receipt
-            </Button>
-          )}
-          {canManage && onEditPayment && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onEditPayment(p)}>
-              <Edit3 size={14} /> Edit
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              style={{ padding: '6px 9px' }}
+              title="View Receipt"
+              aria-label="Receipt"
+              onClick={() => onViewReceipt(p)}
+            >
+              <Printer size={15} />
             </Button>
           )}
           {showAuditAction && onViewAudit && (
-            <Button type="button" size="sm" variant="outline" onClick={() => onViewAudit(p)}>
-              <History size={14} /> Audit
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              style={{ padding: '6px 9px' }}
+              title="View Audit History"
+              aria-label="Audit"
+              onClick={() => onViewAudit(p)}
+            >
+              <History size={15} />
+            </Button>
+          )}
+          {canManage && onEditPayment && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              style={{ padding: '6px 9px' }}
+              title="Edit Payment"
+              aria-label="Edit"
+              onClick={() => onEditPayment(p)}
+            >
+              <Edit3 size={15} />
             </Button>
           )}
         </div>

@@ -281,7 +281,7 @@ export const FeeReports: React.FC = () => {
                     <th>Collected ({data.periodLabel})</th>
                     <th>Total Paid</th>
                     <th>Balance Due</th>
-                    <th>Paid / Partial / Pending / Overpaid</th>
+                    <th>Paid / Pending</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -297,7 +297,7 @@ export const FeeReports: React.FC = () => {
                         {formatCurrency(c.totalBalance)}
                       </td>
                       <td>
-                        {c.paidCount} / {c.partiallyPaidCount} / {c.pendingCount} / {c.overpaidCount}
+                        {c.paidCount + c.overpaidCount} / {c.partiallyPaidCount + c.pendingCount}
                       </td>
                     </tr>
                   ))}

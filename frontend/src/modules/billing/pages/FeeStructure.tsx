@@ -277,8 +277,16 @@ export const FeeStructure: React.FC = () => {
             <Button type="button" size="sm" variant="accent" onClick={() => handleGenerateStudents(r)}>
               <Users size={14} /> Apply to Students
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => openEditModal(r)}>
-              <Edit3 size={14} /> Edit
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              style={{ padding: '6px 9px' }}
+              title="Edit Fee Structure"
+              aria-label="Edit Fee Structure"
+              onClick={() => openEditModal(r)}
+            >
+              <Edit3 size={15} />
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => handleToggleActive(r)}>
               {r.isActive ? 'Disable' : 'Enable'}

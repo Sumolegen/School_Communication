@@ -378,6 +378,15 @@ textarea {
   transition: border-color 0.15s ease;
 }
 
+.hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .signup-input:focus {
   outline: none;
   border-color: var(--brand-accent);

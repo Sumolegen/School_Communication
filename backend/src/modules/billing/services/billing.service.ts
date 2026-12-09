@@ -606,7 +606,13 @@ export class BillingService {
     if (filter.feeCategory) {
       where.feeCategory = { contains: filter.feeCategory.trim(), mode: 'insensitive' };
     }
-    if (filter.paymentStatus) where.paymentStatus = filter.paymentStatus;
+    if (filter.paymentStatus === BillingPaymentStatusValue.PAID) {
+      where.paymentStatus = { in: [BillingPaymentStatusValue.PAID, BillingPaymentStatusValue.OVERPAID] };
+    } else if (filter.paymentStatus === BillingPaymentStatusValue.PENDING) {
+      where.paymentStatus = { in: [BillingPaymentStatusValue.PENDING, BillingPaymentStatusValue.PARTIALLY_PAID] };
+    } else if (filter.paymentStatus) {
+      where.paymentStatus = filter.paymentStatus;
+    }
     if (filter.outstandingOnly === 'true') {
       where.balanceAmount = { gt: 0 };
     }
@@ -665,7 +671,13 @@ export class BillingService {
       ...(scopedFilter.feeCategory
         ? { feeCategory: { contains: scopedFilter.feeCategory.trim(), mode: 'insensitive' } }
         : {}),
-      ...(scopedFilter.paymentStatus ? { paymentStatus: scopedFilter.paymentStatus } : {}),
+      ...(scopedFilter.paymentStatus === BillingPaymentStatusValue.PAID
+        ? { paymentStatus: { in: [BillingPaymentStatusValue.PAID, BillingPaymentStatusValue.OVERPAID] } }
+        : scopedFilter.paymentStatus === BillingPaymentStatusValue.PENDING
+          ? { paymentStatus: { in: [BillingPaymentStatusValue.PENDING, BillingPaymentStatusValue.PARTIALLY_PAID] } }
+          : scopedFilter.paymentStatus
+            ? { paymentStatus: scopedFilter.paymentStatus }
+            : {}),
       ...(scopedFilter.search
         ? {
             OR: [
@@ -757,7 +769,17 @@ export class BillingService {
         where: { studentId },
         orderBy: { paidAt: 'desc' },
         include: {
-          feeRecord: { select: { id: true, feeCategory: true, academicYearName: true } },
+          feeRecord: {
+            select: {
+              id: true,
+              studentName: true,
+              admissionNo: true,
+              className: true,
+              sectionName: true,
+              feeCategory: true,
+              academicYearName: true,
+            },
+          },
           recordedBy: { select: { id: true, fullName: true } },
           _count: { select: { auditRecords: true } },
         },

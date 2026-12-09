@@ -115,10 +115,8 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
               onChange={(e) => update({ paymentStatus: e.target.value as BillingFilterParams['paymentStatus'] })}
             >
               <option value="">All Statuses</option>
-              <option value="PENDING">PENDING</option>
-              <option value="PARTIALLY_PAID">PARTIALLY PAID</option>
               <option value="PAID">PAID</option>
-              <option value="OVERPAID">OVERPAID</option>
+              <option value="PENDING">PENDING</option>
             </select>
           </div>
         )}
@@ -171,8 +169,16 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
 
         {onReset && (
           <div>
-            <Button type="button" variant="outline" size="sm" onClick={onReset} style={{ height: 42 }}>
-              <RotateCcw size={14} /> Reset Filters
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onReset}
+              style={{ height: 42, padding: '0 12px' }}
+              title="Reset Filters"
+              aria-label="Reset Filters"
+            >
+              <RotateCcw size={15} />
             </Button>
           </div>
         )}
