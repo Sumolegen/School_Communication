@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { ArrowRight, Layers, Receipt, TrendingUp, Users } from 'lucide-react';
+import { Layers, Receipt, RotateCcw, TrendingUp, Users } from 'lucide-react';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
 import { Button } from '@/components/common/Button';
-import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
 import { ROUTES } from '@/constants';
 import { useAuth } from '@/hooks';
@@ -13,16 +12,8 @@ import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, SchoolClass } from '@/types';
 import { BillingSummary } from '../components/BillingSummary';
-import { FeeFilter } from '../components/FeeFilter';
-import { FeeReceipt } from '../components/FeeReceipt';
-import { PaymentHistoryTable } from '../components/PaymentHistoryTable';
 import { billingApi } from '../services/billing.api';
-import {
-  BillingDashboardResponse,
-  BillingFilterParams,
-  FeeReceiptData,
-  PaymentRecordItem,
-} from '../types/billing.types';
+import { BillingDashboardResponse, BillingFilterParams } from '../types/billing.types';
 import { formatCurrency, PAYMENT_METHOD_LABELS } from '../utils/billing.utils';
 
 export const BillingDashboard: React.FC = () => {
@@ -31,7 +22,6 @@ export const BillingDashboard: React.FC = () => {
   const [classes, setClasses] = useState<SchoolClass[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [data, setData] = useState<BillingDashboardResponse | null>(null);
-  const [receipt, setReceipt] = useState<FeeReceiptData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,20 +54,11 @@ export const BillingDashboard: React.FC = () => {
     return <Navigate to={ROUTES.BILLING_STUDENT_FEES} replace />;
   }
 
-  const handleOpenReceipt = async (payment: PaymentRecordItem) => {
-    try {
-      const res = await billingApi.getReceipt(payment.id);
-      setReceipt(res);
-    } catch {
-      // Ignored; error toast handled elsewhere if needed
-    }
-  };
-
   return (
     <div>
       <PageHeader
         title="Billing & Fee Dashboard"
-        subtitle="Manual school fee tracking, collection progress, balances, and receipts (IST)"
+        subtitle="Overall fee statistics, collection progress, and payment summary (IST)"
         actions={
           <>
             <Link to={ROUTES.BILLING_COLLECTION}>
@@ -104,14 +85,96 @@ export const BillingDashboard: React.FC = () => {
         }
       />
 
-      <FeeFilter
-        value={filter}
-        onChange={setFilter}
-        onReset={() => setFilter({})}
-        classes={classes}
-        academicYears={academicYears}
-        showSearch={false}
-      />
+      <div className="card no-print" style={{ marginBottom: 16, padding: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 12,
+            alignItems: 'end',
+            justifyContent: 'space-between',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'end', flex: 1 }}>
+            <div style={{ minWidth: 190, flex: '1 1 190px' }}>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
+                Class
+              </label>
+              <select
+                className="select"
+                value={filter.classId ?? ''}
+                onChange={(e) => setFilter((prev) => ({ ...prev, classId: e.target.value, page: 1 }))}
+              >
+                <option value="">All Authorized Classes</option>
+                {classes.map((cls) => (
+                  <option key={cls.id} value={cls.id}>
+                    {cls.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ minWidth: 190, flex: '1 1 190px' }}>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
+                Academic Year
+              </label>
+              <select
+                className="select"
+                value={filter.academicYearId ?? ''}
+                onChange={(e) => setFilter((prev) => ({ ...prev, academicYearId: e.target.value, page: 1 }))}
+              >
+                <option value="">All Academic Years</option>
+                {academicYears.map((ay) => (
+                  <option key={ay.id} value={ay.id}>
+                    {ay.name} {ay.isCurrent ? '(Current)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <Button type="button" variant="outline" size="sm" onClick={() => setFilter({})} style={{ height: 42 }}>
+              <RotateCcw size={14} /> Reset Filters
+            </Button>
+          </div>
+
+          {data && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, height: 42 }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--success-bg)',
+                  color: 'var(--success-text)',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                }}
+              >
+                <span>PAID</span>
+                <span>{data.statusCounts.PAID}</span>
+              </div>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '6px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--info-bg)',
+                  color: 'var(--info-text)',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                }}
+              >
+                <span>PENDING</span>
+                <span>{data.statusCounts.PENDING}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
 
       {loading ? (
         <LoadingState message="Loading billing overview..." />
@@ -131,133 +194,41 @@ export const BillingDashboard: React.FC = () => {
             paymentCount={data.paymentCount}
           />
 
-          <div className="grid-2" style={{ marginBottom: 20 }}>
-            <div className="card">
-              <h3 style={{ margin: '0 0 12px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
-                Fee Status Breakdown
-              </h3>
-              <div className="grid-2" style={{ gap: 10 }}>
-                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--success-bg)' }}>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--success-text)', fontWeight: 600 }}>PAID</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--success-text)' }}>
-                    {data.statusCounts.PAID}
-                  </div>
-                </div>
-                <div style={{ padding: 12, borderRadius: 'var(--radius-sm)', background: 'var(--info-bg)' }}>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--info-text)', fontWeight: 600 }}>PENDING</div>
-                  <div style={{ fontSize: '1.35rem', fontWeight: 700, color: 'var(--info-text)' }}>
-                    {data.statusCounts.PENDING}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="card">
-              <h3 style={{ margin: '0 0 12px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
-                Collection by Payment Method
-              </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'] as const).map((m) => {
-                  const row = data.methodBreakdown[m] ?? { amount: 0, count: 0 };
-                  return (
-                    <div
-                      key={m}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '8px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-muted)',
-                      }}
-                    >
-                      <div>
-                        <span style={{ fontWeight: 600 }}>{PAYMENT_METHOD_LABELS[m]}</span>
-                        <span style={{ marginLeft: 8, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                          ({row.count} entries)
-                        </span>
-                      </div>
-                      <span style={{ fontWeight: 700, color: 'var(--brand-primary)' }}>
-                        {formatCurrency(row.amount)}
+          <div className="card">
+            <h3 style={{ margin: '0 0 12px', color: 'var(--brand-primary)', fontSize: '1rem' }}>
+              Collection by Payment Method
+            </h3>
+            <div className="grid-2" style={{ gap: 10 }}>
+              {(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'] as const).map((m) => {
+                const row = data.methodBreakdown[m] ?? { amount: 0, count: 0 };
+                return (
+                  <div
+                    key={m}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      padding: '10px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-muted)',
+                    }}
+                  >
+                    <div>
+                      <span style={{ fontWeight: 600 }}>{PAYMENT_METHOD_LABELS[m]}</span>
+                      <span style={{ marginLeft: 8, fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        ({row.count} entries)
                       </span>
                     </div>
-                  );
-                })}
-              </div>
+                    <span style={{ fontWeight: 700, color: 'var(--brand-primary)' }}>
+                      {formatCurrency(row.amount)}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
-          </div>
-
-          <div className="card" style={{ marginBottom: 20 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 style={{ margin: 0, color: 'var(--brand-primary)', fontSize: '1rem' }}>
-                Class-Wise Fee Summary
-              </h3>
-              <Link to={ROUTES.BILLING_REPORTS} style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--brand-accent-hover)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                Full Class Reports <ArrowRight size={14} />
-              </Link>
-            </div>
-            {data.classBreakdown.length === 0 ? (
-              <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No class fee records yet.</div>
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Class</th>
-                      <th>Students</th>
-                      <th>Net Billed</th>
-                      <th>Collected</th>
-                      <th>Balance</th>
-                      <th>Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.classBreakdown.map((c) => (
-                      <tr key={c.classId}>
-                        <td style={{ fontWeight: 600 }}>{c.className}</td>
-                        <td>{c.studentCount}</td>
-                        <td>{formatCurrency(c.finalFeeAmount)}</td>
-                        <td style={{ color: 'var(--success-text)', fontWeight: 600 }}>
-                          {formatCurrency(c.amountPaid)}
-                        </td>
-                        <td style={{ color: c.balanceAmount > 0 ? 'var(--danger-text)' : 'var(--text-secondary)', fontWeight: 600 }}>
-                          {formatCurrency(c.balanceAmount)}
-                        </td>
-                        <td>{c.collectionRatePercent}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-              <h3 style={{ margin: 0, color: 'var(--brand-primary)', fontSize: '1rem' }}>
-                Recent Manual Payment Entries
-              </h3>
-              <Link to={ROUTES.BILLING_PAYMENT_HISTORY} style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--brand-accent-hover)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                View Full History <ArrowRight size={14} />
-              </Link>
-            </div>
-            <PaymentHistoryTable
-              rows={data.recentPayments}
-              onViewReceipt={handleOpenReceipt}
-              showAuditAction={false}
-            />
           </div>
         </>
       ) : null}
-
-      <Modal
-        open={Boolean(receipt)}
-        title={receipt ? `Fee Receipt — ${receipt.receiptNumber}` : 'Fee Receipt'}
-        onClose={() => setReceipt(null)}
-        maxWidth={720}
-      >
-        {receipt && <FeeReceipt receipt={receipt} onClose={() => setReceipt(null)} />}
-      </Modal>
     </div>
   );
 };
