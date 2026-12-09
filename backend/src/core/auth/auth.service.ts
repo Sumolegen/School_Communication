@@ -280,23 +280,27 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token.');
     }
 
-    const tokenRecord = await this.prisma.refreshToken.findFirst({
-      where: {
-        userId: decoded.sub,
-        tokenHash: sha256(dto.refreshToken),
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-      },
-    });
+    const tokenRecord = await withDbConnectionRetry(() =>
+      this.prisma.refreshToken.findFirst({
+        where: {
+          userId: decoded.sub,
+          tokenHash: sha256(dto.refreshToken),
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+      }),
+    );
 
     if (!tokenRecord) {
       throw new UnauthorizedException('Refresh session has been revoked or expired.');
     }
 
-    await this.prisma.refreshToken.update({
-      where: { id: tokenRecord.id },
-      data: { revokedAt: new Date() },
-    });
+    await withDbConnectionRetry(() =>
+      this.prisma.refreshToken.update({
+        where: { id: tokenRecord.id },
+        data: { revokedAt: new Date() },
+      }),
+    );
 
     return this.issueSession(decoded.sub);
   }

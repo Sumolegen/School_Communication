@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { notificationsService } from '@/services/notifications.service';
 import { NotificationItem, ToastItem } from '@/types';
+import { tokenStorage } from '@/utils';
 import { AuthContext } from '../auth/AuthContext';
 
 export interface NotificationsContextValue {
@@ -23,7 +24,7 @@ export const NotificationsProvider: React.FC<{ children: React.ReactNode }> = ({
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const refreshUnreadCount = useCallback(async () => {
-    if (!auth?.isAuthenticated || auth.user?.role === 'BILLING_STAFF') {
+    if (!auth?.isAuthenticated || !tokenStorage.getAccessToken() || auth.user?.role === 'BILLING_STAFF') {
       setUnreadCount(0);
       setRecentNotifications([]);
       return;
@@ -39,7 +40,7 @@ export const NotificationsProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     void refreshUnreadCount();
-    if (!auth?.isAuthenticated || auth.user?.role === 'BILLING_STAFF') return;
+    if (!auth?.isAuthenticated || !tokenStorage.getAccessToken() || auth.user?.role === 'BILLING_STAFF') return;
     const timer = window.setInterval(() => {
       void refreshUnreadCount();
     }, 30000);

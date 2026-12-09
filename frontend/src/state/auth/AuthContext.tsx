@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authService, AuthSessionResponse } from '@/services/auth.service';
-import { clearApiGetCache } from '@/services/api';
+import { AUTH_EXPIRED_EVENT, clearApiGetCache } from '@/services/api';
 import { schoolService } from '@/services/school.service';
 import { clearStaffCache } from '@/services/staff.service';
 import { clearStudentsCache } from '@/services/students.service';
@@ -96,6 +96,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [syncSuperAdminSchools],
   );
 
+  const clearLocalSession = useCallback(() => {
+    tokenStorage.clearTokens();
+    clearApiGetCache();
+    clearStaffCache();
+    clearStudentsCache();
+    clearOfflineCaches();
+    setUser(null);
+    setSchool(null);
+    setSchoolsList([]);
+    setActiveSuperAdminSchoolIdState(null);
+    setStudents([]);
+    setActiveStudentIdState(null);
+    applySchoolTheme('#0F294A', '#D97706');
+  }, []);
+
   const refreshSession = useCallback(async () => {
     const token = tokenStorage.getAccessToken();
     if (!token) {
@@ -107,21 +122,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const me = await authService.getMe();
       await applySessionPayload(me);
     } catch {
-      tokenStorage.clearTokens();
-      setUser(null);
-      setSchool(null);
-      setSchoolsList([]);
-      setActiveSuperAdminSchoolIdState(null);
-      setStudents([]);
-      applySchoolTheme('#0F294A', '#D97706');
+      clearLocalSession();
     } finally {
       setLoading(false);
     }
-  }, [applySessionPayload]);
+  }, [applySessionPayload, clearLocalSession]);
 
   useEffect(() => {
     void refreshSession();
   }, [refreshSession]);
+
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      clearLocalSession();
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+  }, [clearLocalSession]);
 
   const setActiveStudentId = useCallback((studentId: string) => {
     setActiveStudentIdState(studentId);
@@ -206,19 +223,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // Clear local session regardless of network errors
     } finally {
-      tokenStorage.clearTokens();
-      clearApiGetCache();
-      clearStaffCache();
-      clearStudentsCache();
-      setUser(null);
-      setSchool(null);
-      setSchoolsList([]);
-      setActiveSuperAdminSchoolIdState(null);
-      setStudents([]);
-      setActiveStudentIdState(null);
-      applySchoolTheme('#0F294A', '#D97706');
+      clearLocalSession();
     }
-  }, []);
+  }, [clearLocalSession]);
 
   const setSchoolConfig = useCallback((updated: SchoolConfig) => {
     setSchool(updated);

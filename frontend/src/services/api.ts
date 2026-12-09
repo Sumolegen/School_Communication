@@ -168,6 +168,23 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config;
 });
 
+export const AUTH_EXPIRED_EVENT = 'sc:auth-expired';
+
+const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/signup', '/auth/signup-school', '/auth/request-otp', '/auth/verify-otp'];
+
+function isPublicAuthPath(url?: string): boolean {
+  if (!url) return false;
+  return PUBLIC_AUTH_PATHS.some((path) => url.includes(path));
+}
+
+function expireLocalAuthSession(): void {
+  tokenStorage.clearTokens();
+  clearApiGetCache();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  }
+}
+
 let isRefreshing = false;
 let pendingQueue: Array<(token: string | null) => void> = [];
 
@@ -194,23 +211,33 @@ apiClient.interceptors.response.use(
       _timeoutRetry?: boolean;
     };
 
-    const isTimeoutOrNetwork =
-      error.code === 'ECONNABORTED' || error.message?.toLowerCase().includes('timeout');
+    const status = error.response?.status;
+    const isTransientRetryable =
+      error.code === 'ECONNABORTED' ||
+      error.message?.toLowerCase().includes('timeout') ||
+      status === 503;
+
     if (
-      isTimeoutOrNetwork &&
+      isTransientRetryable &&
       originalRequest &&
       originalRequest.method?.toLowerCase() === 'get' &&
       !originalRequest._timeoutRetry
     ) {
       originalRequest._timeoutRetry = true;
+      if (status === 503) {
+        await new Promise((resolve) => window.setTimeout(resolve, 350));
+      }
       return apiClient(originalRequest);
     }
 
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry) {
+    if (status === 401 && originalRequest && !originalRequest._retry) {
+      if (isPublicAuthPath(originalRequest.url)) {
+        return Promise.reject(error);
+      }
+
       const refreshToken = tokenStorage.getRefreshToken();
-      if (!refreshToken || originalRequest.url?.includes('/auth/')) {
-        tokenStorage.clearTokens();
-        clearApiGetCache();
+      if (!refreshToken || originalRequest.url?.includes('/auth/refresh')) {
+        expireLocalAuthSession();
         return Promise.reject(error);
       }
 
@@ -228,7 +255,7 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const res = await axios.post(`${APP_CONFIG.API_BASE_URL}/auth/refresh`, { refreshToken });
+        const res = await axios.post(`${APP_CONFIG.API_BASE_URL}/auth/refresh`, { refreshToken }, { timeout: 15000 });
         const payload = (res.data?.data ?? res.data) as { accessToken: string; refreshToken: string };
         tokenStorage.setTokens(payload.accessToken, payload.refreshToken);
         resolveQueue(payload.accessToken);
@@ -236,8 +263,10 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshError) {
         resolveQueue(null);
-        tokenStorage.clearTokens();
-        clearApiGetCache();
+        const refreshStatus = axios.isAxiosError(refreshError) ? refreshError.response?.status : undefined;
+        if (refreshStatus === 401 || refreshStatus === 403 || !refreshStatus) {
+          expireLocalAuthSession();
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
