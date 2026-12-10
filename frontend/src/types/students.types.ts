@@ -15,6 +15,7 @@ export interface SchoolClass {
   isActive?: boolean;
   studentCount?: number;
   secretaryAssignment?: SecretaryAssignmentSummary | null;
+  assignedSecretary?: SecretaryAssignmentSummary | null;
   sections?: ClassSection[];
 }
 

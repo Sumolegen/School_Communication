@@ -12,7 +12,7 @@ import { schoolService } from '@/services/school.service';
 import { applySchoolTheme } from '@/utils';
 
 export const LoginPage: React.FC = () => {
-  const { isAuthenticated, loginWithPin, verifyOtp } = useAuth();
+  const { user, isAuthenticated, loginWithPin, verifyOtp } = useAuth();
   const { showToast } = useNotifications();
   const navigate = useNavigate();
 
@@ -30,10 +30,10 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      navigate(ROUTES.DASHBOARD, { replace: true });
+    if (isAuthenticated && user) {
+      navigate(user.role === 'BILLING_STAFF' ? ROUTES.BILLING_DASHBOARD : ROUTES.DASHBOARD, { replace: true });
     }
-  }, [isAuthenticated, navigate]);
+  }, [isAuthenticated, navigate, user]);
 
   const loadSchoolBranding = async (code: string) => {
     const trimmed = code.trim().toUpperCase();

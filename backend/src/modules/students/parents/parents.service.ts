@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@config/prisma.service';
+import { clearJwtAuthCache } from '@core/auth/jwt.strategy';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RelationshipType, RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -503,6 +504,8 @@ export class ParentsService {
       classId: existing.parentLinks[0]?.student.section.classId ?? null,
       description: `Updated parent profile ${updated?.fullName ?? existing.fullName}.`,
     });
+
+    clearJwtAuthCache(id);
 
     return updated;
   }

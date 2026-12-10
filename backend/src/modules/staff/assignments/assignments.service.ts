@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
+import { clearJwtAuthCache } from '@core/auth/jwt.strategy';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -142,6 +143,8 @@ export class AssignmentsService {
       description: `Assigned ${staff.user.fullName} to ${saved.section.schoolClass.name} - ${saved.section.name}${saved.subject ? ` (${saved.subject.name})` : ''}.`,
     });
 
+    clearJwtAuthCache(staff.userId);
+
     return saved;
   }
 
@@ -174,6 +177,8 @@ export class AssignmentsService {
       sectionId: existing.sectionId,
       description: `Removed teacher assignment in ${existing.section.schoolClass.name} - ${existing.section.name}.`,
     });
+
+    clearJwtAuthCache();
 
     return { deleted: true, id };
   }

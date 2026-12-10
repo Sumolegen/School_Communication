@@ -256,7 +256,7 @@ export const DashboardPage: React.FC = () => {
                   </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4 }}>
                     {(cls.sections ?? []).length} section(s) •{' '}
-                    {cls.secretaryAssignment ? cls.secretaryAssignment.fullName : 'Principal Managed'}
+                    {(cls.assignedSecretary ?? cls.secretaryAssignment)?.fullName ?? 'Principal Managed'}
                   </div>
                 </div>
               ))}

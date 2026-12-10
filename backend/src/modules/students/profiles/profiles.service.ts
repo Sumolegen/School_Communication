@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
+import { clearJwtAuthCache } from '@core/auth/jwt.strategy';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RelationshipType, RoleCode, StudentStatus } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
@@ -573,6 +574,8 @@ export class ProfilesService {
       sectionId: stuAccess.sectionId,
       description: `Linked parent ${result.parentUser.fullName} to student ${stuAccess.fullName}.`,
     });
+
+    clearJwtAuthCache(result.parentUserId);
 
     return {
       ...result,
