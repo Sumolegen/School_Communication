@@ -206,10 +206,10 @@ export const FeeStructure: React.FC = () => {
 
   const handleGenerateStudents = async (item: FeeStructureItem) => {
     try {
-      const res = await billingApi.generateFeeRecordsFromStructure(item.id, false);
+      const res = await billingApi.generateFeeRecordsFromStructure(item.id, true);
       showToast(
         'success',
-        `Generated ${res.createdCount} student fee record(s) (${res.skippedCount} already existed).`,
+        `Generated ${res.createdCount} and synced ${res.updatedCount} student fee record(s).`,
       );
       await loadData();
     } catch (err) {

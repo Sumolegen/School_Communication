@@ -438,20 +438,91 @@ export class BillingService {
 
     await assertClassAccess(this.prisma, user, existing.classId);
 
-    const updated = await this.prisma.feeStructure.update({
-      where: { id: existing.id },
-      data: {
-        ...(dto.feeCategory !== undefined ? { feeCategory: dto.feeCategory.trim() } : {}),
-        ...(dto.amount !== undefined ? { amount: roundMoney(dto.amount) } : {}),
-        ...(dto.description !== undefined ? { description: dto.description ? dto.description.trim() : null } : {}),
-        ...(dto.dueDate !== undefined ? { dueDate: dto.dueDate ? toDateOnly(dto.dueDate) : null } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-      },
-      include: {
-        schoolClass: { select: { id: true, name: true, displayOrder: true } },
-        academicYear: { select: { id: true, name: true, isCurrent: true } },
-        _count: { select: { feeRecords: true } },
-      },
+    const nextCategory = dto.feeCategory !== undefined ? dto.feeCategory.trim() : existing.feeCategory;
+    if (nextCategory !== existing.feeCategory) {
+      const duplicate = await this.prisma.feeStructure.findFirst({
+        where: {
+          schoolId,
+          academicYearId: existing.academicYearId,
+          classId: existing.classId,
+          feeCategory: nextCategory,
+          id: { not: existing.id },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        throw new ConflictException(
+          `Fee structure "${nextCategory}" already exists for ${existing.schoolClass.name}.`,
+        );
+      }
+    }
+
+    const shouldSyncRecords =
+      dto.amount !== undefined || dto.feeCategory !== undefined || dto.dueDate !== undefined;
+
+    const { updated, syncedCount } = await this.prisma.$transaction(async (tx) => {
+      const updatedStructure = await tx.feeStructure.update({
+        where: { id: existing.id },
+        data: {
+          ...(dto.feeCategory !== undefined ? { feeCategory: nextCategory } : {}),
+          ...(dto.amount !== undefined ? { amount: roundMoney(dto.amount) } : {}),
+          ...(dto.description !== undefined ? { description: dto.description ? dto.description.trim() : null } : {}),
+          ...(dto.dueDate !== undefined ? { dueDate: dto.dueDate ? toDateOnly(dto.dueDate) : null } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        },
+        include: {
+          schoolClass: { select: { id: true, name: true, displayOrder: true } },
+          academicYear: { select: { id: true, name: true, isCurrent: true } },
+          _count: { select: { feeRecords: true } },
+        },
+      });
+
+      let updatedRecordsCount = 0;
+      if (shouldSyncRecords) {
+        const linkedRecords = await tx.feeRecord.findMany({
+          where: {
+            schoolId,
+            OR: [
+              { feeStructureId: existing.id },
+              {
+                academicYearId: existing.academicYearId,
+                classId: existing.classId,
+                feeCategory: { equals: existing.feeCategory, mode: 'insensitive' },
+              },
+            ],
+          },
+          select: {
+            id: true,
+            totalFeeAmount: true,
+            discountAmount: true,
+            amountPaid: true,
+          },
+        });
+
+        for (const rec of linkedRecords) {
+          const targetTotal = dto.amount !== undefined ? updatedStructure.amount : rec.totalFeeAmount;
+          const metrics = computeFeeMetrics(targetTotal, rec.discountAmount, rec.amountPaid);
+          await tx.feeRecord.update({
+            where: { id: rec.id },
+            data: {
+              feeStructureId: updatedStructure.id,
+              ...(dto.feeCategory !== undefined ? { feeCategory: updatedStructure.feeCategory } : {}),
+              ...(dto.amount !== undefined
+                ? {
+                    totalFeeAmount: metrics.totalFeeAmount,
+                    finalFeeAmount: metrics.finalFeeAmount,
+                    balanceAmount: metrics.balanceAmount,
+                    paymentStatus: metrics.paymentStatus,
+                  }
+                : {}),
+              ...(dto.dueDate !== undefined ? { dueDate: updatedStructure.dueDate } : {}),
+            },
+          });
+          updatedRecordsCount += 1;
+        }
+      }
+
+      return { updated: updatedStructure, syncedCount: updatedRecordsCount };
     });
 
     await this.auditLogs.log({
@@ -462,7 +533,7 @@ export class BillingService {
       entityType: 'FEE_STRUCTURE',
       entityId: updated.id,
       classId: existing.classId,
-      description: `Updated fee structure "${updated.feeCategory}" (${updated.amount}) for ${existing.schoolClass.name}.`,
+      description: `Updated fee structure "${updated.feeCategory}" (${updated.amount}) for ${existing.schoolClass.name} and synced ${syncedCount} student fee record(s).`,
     });
 
     return updated;
@@ -505,7 +576,7 @@ export class BillingService {
         feeCategory: structure.feeCategory,
         studentId: { in: students.map((s) => s.id) },
       },
-      select: { id: true, studentId: true, amountPaid: true },
+      select: { id: true, studentId: true, discountAmount: true, amountPaid: true },
     });
 
     const existingMap = new Map(existingRecords.map((r) => [r.studentId, r]));
@@ -544,23 +615,24 @@ export class BillingService {
     }
 
     let updatedCount = 0;
-    if (dto.overwriteExisting) {
-      const unpaidExistingIds = existingRecords.filter((r) => r.amountPaid === 0).map((r) => r.id);
-      if (unpaidExistingIds.length > 0) {
-        const upd = await this.prisma.feeRecord.updateMany({
-          where: { id: { in: unpaidExistingIds } },
-          data: {
-            feeStructureId: structure.id,
-            totalFeeAmount: metrics.totalFeeAmount,
-            discountAmount: 0,
-            finalFeeAmount: metrics.finalFeeAmount,
-            balanceAmount: metrics.balanceAmount,
-            paymentStatus: metrics.paymentStatus,
-            dueDate: structure.dueDate,
-          },
-        });
-        updatedCount = upd.count;
-      }
+    if (dto.overwriteExisting && existingRecords.length > 0) {
+      await this.prisma.$transaction(
+        existingRecords.map((rec) => {
+          const syncedMetrics = computeFeeMetrics(structure.amount, rec.discountAmount, rec.amountPaid);
+          return this.prisma.feeRecord.update({
+            where: { id: rec.id },
+            data: {
+              feeStructureId: structure.id,
+              totalFeeAmount: syncedMetrics.totalFeeAmount,
+              finalFeeAmount: syncedMetrics.finalFeeAmount,
+              balanceAmount: syncedMetrics.balanceAmount,
+              paymentStatus: syncedMetrics.paymentStatus,
+              dueDate: structure.dueDate,
+            },
+          });
+        }),
+      );
+      updatedCount = existingRecords.length;
     }
 
     const skippedCount = Math.max(0, students.length - createdCount - updatedCount);

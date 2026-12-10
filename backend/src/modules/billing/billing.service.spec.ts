@@ -406,6 +406,7 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
       );
     });
 
+<<<<<<< Updated upstream
     it('rejects zero/negative totalFeeAmount on updateFeeRecord and recalculates balance when updated', async () => {
       const existingFee = {
         id: 'fee-1',
@@ -528,6 +529,88 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
       expect(res.feeRecord.amountPaid).toBe(0);
       expect(res.feeRecord.balanceAmount).toBe(20000);
       expect(res.feeRecord.paymentStatus).toBe(BillingPaymentStatusValue.PENDING);
+=======
+    it('propagates updated fee structure amount to all linked fee records', async () => {
+      const billingStaff = makeUser({
+        userId: 'usr-billing-1',
+        role: RoleCode.BILLING_STAFF,
+        fullName: 'Sunil',
+        assignedClassIds: [],
+      });
+      const updatedRecords: Array<{ id: string; data: Record<string, unknown> }> = [];
+      const mockTx = {
+        feeStructure: {
+          update: jest.fn().mockResolvedValue({
+            id: 'fs-lkg-t2',
+            classId: 'cls-lkg',
+            academicYearId: 'ay-1',
+            feeCategory: 'Term - II',
+            amount: 12000,
+            dueDate: null,
+          }),
+        },
+        feeRecord: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: 'fr-1', totalFeeAmount: 10000, discountAmount: 0, amountPaid: 0 },
+            { id: 'fr-2', totalFeeAmount: 10000, discountAmount: 0, amountPaid: 10000 },
+          ]),
+          update: jest.fn().mockImplementation(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+            updatedRecords.push({ id: args.where.id, data: args.data });
+            return args;
+          }),
+        },
+      };
+      const mockPrisma = {
+        feeStructure: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'fs-lkg-t2',
+            schoolId,
+            classId: 'cls-lkg',
+            academicYearId: 'ay-1',
+            feeCategory: 'Term - II',
+            amount: 10000,
+            schoolClass: { id: 'cls-lkg', name: 'LKG' },
+          }),
+        },
+        schoolClass: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'cls-lkg',
+            schoolId,
+            name: 'LKG',
+            displayOrder: 1,
+            isActive: true,
+          }),
+        },
+        $transaction: jest.fn().mockImplementation(async (cb: (tx: typeof mockTx) => Promise<unknown>) => cb(mockTx)),
+      } as unknown as PrismaService;
+      const auditLogs = { log: jest.fn() } as unknown as AuditLogsService;
+      const billingService = new BillingService(mockPrisma, auditLogs);
+
+      await billingService.updateFeeStructure('fs-lkg-t2', { amount: 12000 }, billingStaff);
+
+      expect(updatedRecords).toEqual([
+        {
+          id: 'fr-1',
+          data: {
+            feeStructureId: 'fs-lkg-t2',
+            totalFeeAmount: 12000,
+            finalFeeAmount: 12000,
+            balanceAmount: 12000,
+            paymentStatus: BillingPaymentStatusValue.PENDING,
+          },
+        },
+        {
+          id: 'fr-2',
+          data: {
+            feeStructureId: 'fs-lkg-t2',
+            totalFeeAmount: 12000,
+            finalFeeAmount: 12000,
+            balanceAmount: 2000,
+            paymentStatus: BillingPaymentStatusValue.PARTIALLY_PAID,
+          },
+        },
+      ]);
+>>>>>>> Stashed changes
     });
   });
 });
