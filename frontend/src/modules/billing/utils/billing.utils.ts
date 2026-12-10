@@ -18,19 +18,7 @@ export const PAYMENT_STATUS_LABELS: Record<BillingPaymentStatus, string> = {
 
 export const FEE_STRUCTURE_TERMS = ['Term - I', 'Term - II', 'Term - III'] as const;
 
-export const COMMON_FEE_CATEGORIES = [
-  'Term - I',
-  'Term - II',
-  'Term - III',
-  'Tuition Fee',
-  'Admission Fee',
-  'Annual Charges',
-  'Examination Fee',
-  'Transport Fee',
-  'Lab & Library Fee',
-  'Sports & Activity Fee',
-  'Other',
-];
+export const COMMON_FEE_CATEGORIES: string[] = [...FEE_STRUCTURE_TERMS];
 
 export function formatCurrency(amount?: number | null): string {
   const num = Number(amount ?? 0);

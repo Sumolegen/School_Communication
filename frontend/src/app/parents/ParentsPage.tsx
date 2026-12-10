@@ -247,7 +247,7 @@ export const ParentsPage: React.FC = () => {
             setClassFilter(e.target.value);
           }}
         >
-          <option value="">All Authorized Classes</option>
+          <option value="">All Classes</option>
           {classes.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}

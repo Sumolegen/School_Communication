@@ -101,17 +101,8 @@ export const StudentFeeTable: React.FC<StudentFeeTableProps> = ({
     },
     {
       key: 'total',
-      header: 'Total / Discount',
-      render: (r) => (
-        <div>
-          <div>{formatCurrency(r.totalFeeAmount)}</div>
-          {r.discountAmount > 0 && (
-            <div style={{ fontSize: '0.76rem', color: 'var(--success-text)' }}>
-              -{formatCurrency(r.discountAmount)} disc.
-            </div>
-          )}
-        </div>
-      ),
+      header: 'Total Fee',
+      render: (r) => <span>{formatCurrency(r.totalFeeAmount)}</span>,
     },
     {
       key: 'final',

@@ -208,7 +208,7 @@ export const FeeReports: React.FC = () => {
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4 }}>Class</label>
             <select className="select" value={classId} onChange={(e) => setClassId(e.target.value)}>
-              <option value="">All Authorized Classes</option>
+              <option value="">All Classes</option>
               {classes.map((cls) => (
                 <option key={cls.id} value={cls.id}>
                   {cls.name}
@@ -220,7 +220,7 @@ export const FeeReports: React.FC = () => {
           <div>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4 }}>Academic Year</label>
             <select className="select" value={academicYearId} onChange={(e) => setAcademicYearId(e.target.value)}>
-              <option value="">All Academic Years</option>
+              <option value="">All Years</option>
               {academicYears.map((ay) => (
                 <option key={ay.id} value={ay.id}>
                   {ay.name}

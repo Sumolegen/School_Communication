@@ -59,17 +59,33 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
   };
 
   return (
-    <div className="card no-print" style={{ marginBottom: 16, padding: 16 }}>
+    <div className="no-print" style={{ marginBottom: 16 }}>
+      {onReset && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onReset}
+            style={{ height: 36, padding: '0 12px' }}
+            title="Reset Filters"
+            aria-label="Reset Filters"
+          >
+            <RotateCcw size={15} />
+          </Button>
+        </div>
+      )}
+      <div className="card" style={{ padding: 16 }}>
       <div
         style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+          display: 'flex',
+          flexWrap: 'wrap',
           gap: 12,
-          alignItems: 'end',
+          alignItems: 'flex-end',
         }}
       >
         {showSearch && (
-          <div>
+          <div style={{ flex: '1.4 1 200px', minWidth: 180 }}>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
               Search
             </label>
@@ -90,7 +106,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
         )}
 
         {classes.length > 0 && (
-          <div>
+          <div style={{ flex: '1 1 150px', minWidth: 140 }}>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
               Class
             </label>
@@ -99,7 +115,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
               value={value.classId ?? ''}
               onChange={(e) => handleClassChange(e.target.value)}
             >
-              <option value="">All Authorized Classes</option>
+              <option value="">All Classes</option>
               {classes.map((cls) => (
                 <option key={cls.id} value={cls.id}>
                   {cls.name}
@@ -110,7 +126,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
         )}
 
         {showSection && classes.length > 0 && (
-          <div>
+          <div style={{ flex: '1 1 150px', minWidth: 140 }}>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
               Section
             </label>
@@ -130,7 +146,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
         )}
 
         {academicYears.length > 0 && (
-          <div>
+          <div style={{ flex: '1 1 160px', minWidth: 150 }}>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
               Academic Year
             </label>
@@ -139,7 +155,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
               value={value.academicYearId ?? ''}
               onChange={(e) => update({ academicYearId: e.target.value })}
             >
-              <option value="">All Academic Years</option>
+              <option value="">All Years</option>
               {academicYears.map((ay) => (
                 <option key={ay.id} value={ay.id}>
                   {ay.name} {ay.isCurrent ? '(Current)' : ''}
@@ -150,7 +166,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
         )}
 
         {showStatus && (
-          <div>
+          <div style={{ flex: '1 1 140px', minWidth: 130 }}>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
               Payment Status
             </label>
@@ -167,7 +183,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
         )}
 
         {showMethod && (
-          <div>
+          <div style={{ flex: '1 1 150px', minWidth: 140 }}>
             <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
               Payment Method
             </label>
@@ -187,7 +203,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
 
         {showDateRange && (
           <>
-            <div>
+            <div style={{ flex: '1 1 150px', minWidth: 140 }}>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
                 From Date (IST)
               </label>
@@ -198,7 +214,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
                 onChange={(e) => update({ startDate: e.target.value })}
               />
             </div>
-            <div>
+            <div style={{ flex: '1 1 150px', minWidth: 140 }}>
               <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, marginBottom: 4, color: 'var(--text-secondary)' }}>
                 To Date (IST)
               </label>
@@ -212,22 +228,8 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
           </>
         )}
 
-        {onReset && (
-          <div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onReset}
-              style={{ height: 42, padding: '0 12px' }}
-              title="Reset Filters"
-              aria-label="Reset Filters"
-            >
-              <RotateCcw size={15} />
-            </Button>
-          </div>
-        )}
       </div>
     </div>
+  </div>
   );
 };

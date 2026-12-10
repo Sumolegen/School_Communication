@@ -105,7 +105,7 @@ export const BillingDashboard: React.FC = () => {
                 value={filter.classId ?? ''}
                 onChange={(e) => setFilter((prev) => ({ ...prev, classId: e.target.value, page: 1 }))}
               >
-                <option value="">All Authorized Classes</option>
+                <option value="">All Classes</option>
                 {classes.map((cls) => (
                   <option key={cls.id} value={cls.id}>
                     {cls.name}
@@ -123,7 +123,7 @@ export const BillingDashboard: React.FC = () => {
                 value={filter.academicYearId ?? ''}
                 onChange={(e) => setFilter((prev) => ({ ...prev, academicYearId: e.target.value, page: 1 }))}
               >
-                <option value="">All Academic Years</option>
+                <option value="">All Years</option>
                 {academicYears.map((ay) => (
                   <option key={ay.id} value={ay.id}>
                     {ay.name} {ay.isCurrent ? '(Current)' : ''}
