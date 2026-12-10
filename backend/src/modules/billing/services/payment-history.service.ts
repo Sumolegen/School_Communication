@@ -11,10 +11,12 @@ import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
   assertStudentAccess,
+  buildClassSectionSearchTokens,
   buildPaginatedResult,
   isFullSchoolAdmin,
   isVicePrincipalAllowedClass,
   normalizePagination,
+  parseClassSectionSplit,
   resolveEffectiveSchoolId,
   sortBySearchPrefix,
 } from '@shared/utils';
@@ -147,6 +149,16 @@ export class PaymentHistoryService {
         { feeRecord: { studentName: { contains: q, mode: 'insensitive' } } },
         { feeRecord: { admissionNo: { contains: q, mode: 'insensitive' } } },
         { feeRecord: { feeCategory: { contains: q, mode: 'insensitive' } } },
+        { feeRecord: { className: { contains: q, mode: 'insensitive' } } },
+        { feeRecord: { sectionName: { contains: q, mode: 'insensitive' } } },
+        ...parseClassSectionSplit(q).map((s) => ({
+          feeRecord: {
+            AND: [
+              { className: { contains: s.classQuery, mode: 'insensitive' as const } },
+              { sectionName: { contains: s.sectionQuery, mode: 'insensitive' as const } },
+            ],
+          },
+        })),
       ];
     }
 
@@ -194,6 +206,7 @@ export class PaymentHistoryService {
         p.referenceNumber,
         p.feeRecord?.admissionNo,
         p.feeRecord?.feeCategory,
+        ...buildClassSectionSearchTokens(p.feeRecord?.className, p.feeRecord?.sectionName),
       ]);
       return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
     }

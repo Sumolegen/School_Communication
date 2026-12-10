@@ -13,7 +13,7 @@ import { getApiErrorMessage } from '@/services/api';
 import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, PaginatedResponse, SchoolClass, StudentRecord } from '@/types';
-import { sortBySearchPrefix } from '@/utils';
+import { buildClassSectionSearchTokens, sortBySearchPrefix } from '@/utils';
 import { FeeFilter } from '../components/FeeFilter';
 import { FeeReceipt } from '../components/FeeReceipt';
 import { FeeRecordForm } from '../components/FeeRecordForm';
@@ -84,6 +84,7 @@ export const FeeCollection: React.FC = () => {
           r.studentName,
           r.admissionNo,
           r.feeCategory,
+          ...buildClassSectionSearchTokens(r.className, r.sectionName),
         ]),
       });
       setSelectedIds([]);

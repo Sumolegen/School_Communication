@@ -73,6 +73,7 @@ export class AuditLogsService {
               { description: { contains: query.search.trim(), mode: 'insensitive' } },
               { action: { contains: query.search.trim(), mode: 'insensitive' } },
               { actorUser: { fullName: { contains: query.search.trim(), mode: 'insensitive' } } },
+              { schoolClass: { name: { contains: query.search.trim(), mode: 'insensitive' } } },
             ],
           }
         : {}),
@@ -152,6 +153,7 @@ export class AuditLogsService {
       });
       const sorted = sortBySearchPrefix(matched, trimmedSearch, (l) => [
         l.actorUser?.fullName,
+        l.schoolClass?.name,
         l.action,
         l.description,
       ]);

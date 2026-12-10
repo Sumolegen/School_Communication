@@ -11,7 +11,7 @@ import { getApiErrorMessage } from '@/services/api';
 import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, PaginatedResponse, SchoolClass } from '@/types';
-import { sortBySearchPrefix } from '@/utils';
+import { buildClassSectionSearchTokens, sortBySearchPrefix } from '@/utils';
 import { FeeFilter } from '../components/FeeFilter';
 import { FeeReceipt } from '../components/FeeReceipt';
 import { PaymentDateTime } from '../components/PaymentDateTime';
@@ -80,6 +80,7 @@ export const PaymentHistory: React.FC = () => {
           p.referenceNumber,
           p.feeRecord?.admissionNo,
           p.feeRecord?.feeCategory,
+          ...buildClassSectionSearchTokens(p.feeRecord?.className, p.feeRecord?.sectionName),
         ]),
       });
     } catch (err) {
@@ -150,7 +151,7 @@ export const PaymentHistory: React.FC = () => {
         showSection={!isParent}
         showMethod
         showDateRange
-        searchPlaceholder="Search receipt #, reference #, student, or category..."
+        searchPlaceholder="Search receipt #, name, class, section..."
       />
 
       {loading ? (

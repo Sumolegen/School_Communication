@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Printer } from 'lucide-react';
+import { Printer, Search } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -11,6 +11,7 @@ import { academicsService } from '@/services/academics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ClassSection, ExamTermItem, ReportCardResponse, StudentRecord } from '@/types';
+import { buildClassSectionSearchTokens, filterAndRankBySearch } from '@/utils';
 
 export const ReportCardsPage: React.FC = () => {
   const { user, activeStudent } = useAuth();
@@ -25,6 +26,7 @@ export const ReportCardsPage: React.FC = () => {
   const [sections, setSections] = useState<ClassSection[]>([]);
   const [selectedSectionId, setSelectedSectionId] = useState('');
   const [students, setStudents] = useState<StudentRecord[]>([]);
+  const [studentSearch, setStudentSearch] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState(activeStudent?.id ?? '');
   const [terms, setTerms] = useState<ExamTermItem[]>([]);
   const [selectedTermId, setSelectedTermId] = useState('');
@@ -141,6 +143,43 @@ export const ReportCardsPage: React.FC = () => {
           </select>
         )}
         {isStaffOrAdmin && (
+          <div style={{ position: 'relative', minWidth: 220, flex: '1 1 220px' }}>
+            <Search
+              size={15}
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 32 }}
+              placeholder="Search by name, class, or section..."
+              aria-label="Search student by name, class, or section"
+              value={studentSearch}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setStudentSearch(nextVal);
+                if (nextVal.trim()) {
+                  const matches = filterAndRankBySearch(students, nextVal, (s) => [
+                    s.fullName,
+                    s.admissionNo,
+                    s.rollNo,
+                    ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
+                  ]);
+                  if (matches.length > 0 && !matches.some((m) => m.id === selectedStudentId)) {
+                    setSelectedStudentId(matches[0].id);
+                  }
+                }
+              }}
+            />
+          </div>
+        )}
+        {isStaffOrAdmin && (
           <select
             aria-label="Student"
             className="select"
@@ -149,15 +188,22 @@ export const ReportCardsPage: React.FC = () => {
             onChange={(e) => setSelectedStudentId(e.target.value)}
             disabled={students.length === 0}
           >
-            {students.length === 0 ? (
-              <option value="">No students in this section</option>
-            ) : (
-              students.map((s) => (
+            {(() => {
+              const filtered = filterAndRankBySearch(students, studentSearch, (s) => [
+                s.fullName,
+                s.admissionNo,
+                s.rollNo,
+                ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
+              ]);
+              if (filtered.length === 0) {
+                return <option value="">{students.length === 0 ? 'No students in this section' : 'No matching students'}</option>;
+              }
+              return filtered.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.fullName} ({s.admissionNo})
                 </option>
-              ))
-            )}
+              ));
+            })()}
           </select>
         )}
         <select

@@ -14,7 +14,7 @@ import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks'
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ParentAccountRecord, SchoolClass, StudentRecord } from '@/types';
-import { sortBySearchPrefix } from '@/utils';
+import { buildClassSectionSearchTokens, sortBySearchPrefix } from '@/utils';
 
 export const ParentsPage: React.FC = () => {
   const { user } = useAuth();
@@ -71,6 +71,9 @@ export const ParentsPage: React.FC = () => {
           p.email,
           ...p.parentLinks.map((l) => l.student.fullName),
           ...p.parentLinks.map((l) => l.student.admissionNo),
+          ...p.parentLinks.flatMap((l) =>
+            buildClassSectionSearchTokens(l.student.section?.schoolClass?.name, l.student.section?.name),
+          ),
         ]),
       );
       setTotalPages(parentsRes.meta.totalPages);
@@ -227,7 +230,7 @@ export const ParentsPage: React.FC = () => {
           <input
             className="input"
             style={{ paddingLeft: 36 }}
-            placeholder="Search by parent name, mobile, email, or child name..."
+            placeholder="Search by name, class, section, mobile, or child..."
             value={search}
             onChange={(e) => {
               setPage(1);

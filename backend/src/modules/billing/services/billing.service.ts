@@ -13,10 +13,12 @@ import { AuthUser } from '@shared/interfaces';
 import {
   assertClassAccess,
   assertStudentAccess,
+  buildClassSectionSearchTokens,
   buildPaginatedResult,
   isFullSchoolAdmin,
   isVicePrincipalAllowedClass,
   normalizePagination,
+  parseClassSectionSplit,
   resolveEffectiveSchoolId,
   sortBySearchPrefix,
   toDateOnly,
@@ -623,6 +625,14 @@ export class BillingService {
         { studentName: { contains: trimmedSearch, mode: 'insensitive' } },
         { admissionNo: { contains: trimmedSearch, mode: 'insensitive' } },
         { feeCategory: { contains: trimmedSearch, mode: 'insensitive' } },
+        { className: { contains: trimmedSearch, mode: 'insensitive' } },
+        { sectionName: { contains: trimmedSearch, mode: 'insensitive' } },
+        ...parseClassSectionSplit(trimmedSearch).map((s) => ({
+          AND: [
+            { className: { contains: s.classQuery, mode: 'insensitive' as const } },
+            { sectionName: { contains: s.sectionQuery, mode: 'insensitive' as const } },
+          ],
+        })),
       ];
       const matched = await this.prisma.feeRecord.findMany({
         where,
@@ -636,6 +646,7 @@ export class BillingService {
         r.studentName,
         r.admissionNo,
         r.feeCategory,
+        ...buildClassSectionSearchTokens(r.className, r.sectionName),
       ]);
       return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
     }
@@ -699,6 +710,14 @@ export class BillingService {
               { studentName: { contains: scopedFilter.search.trim(), mode: 'insensitive' } },
               { admissionNo: { contains: scopedFilter.search.trim(), mode: 'insensitive' } },
               { feeCategory: { contains: scopedFilter.search.trim(), mode: 'insensitive' } },
+              { className: { contains: scopedFilter.search.trim(), mode: 'insensitive' } },
+              { sectionName: { contains: scopedFilter.search.trim(), mode: 'insensitive' } },
+              ...parseClassSectionSplit(scopedFilter.search.trim()).map((s) => ({
+                AND: [
+                  { className: { contains: s.classQuery, mode: 'insensitive' as const } },
+                  { sectionName: { contains: s.sectionQuery, mode: 'insensitive' as const } },
+                ],
+              })),
             ],
           }
         : {}),
@@ -723,7 +742,12 @@ export class BillingService {
     ]);
 
     const sortedItems = trimmedSearch
-      ? sortBySearchPrefix(matchedItems, trimmedSearch, (r) => [r.studentName, r.admissionNo, r.feeCategory])
+      ? sortBySearchPrefix(matchedItems, trimmedSearch, (r) => [
+          r.studentName,
+          r.admissionNo,
+          r.feeCategory,
+          ...buildClassSectionSearchTokens(r.className, r.sectionName),
+        ])
       : matchedItems;
     const total = trimmedSearch ? sortedItems.length : await this.prisma.feeRecord.count({ where });
     const items = trimmedSearch ? sortedItems.slice(skip, skip + limit) : sortedItems;

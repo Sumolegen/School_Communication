@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { CreditCard, Plus, UserCheck } from 'lucide-react';
+import { CreditCard, Plus, Search, UserCheck } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -15,6 +15,7 @@ import { authService } from '@/services/auth.service';
 import { schoolService } from '@/services/school.service';
 import { studentsService } from '@/services/students.service';
 import { AcademicYear, StudentRecord } from '@/types';
+import { buildClassSectionSearchTokens, filterAndRankBySearch } from '@/utils';
 import { BillingSummary } from '../components/BillingSummary';
 import { FeeReceipt } from '../components/FeeReceipt';
 import { FeeRecordForm } from '../components/FeeRecordForm';
@@ -52,6 +53,7 @@ export const StudentFeeDetails: React.FC = () => {
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
     searchParams.get('studentId') ?? (isParent ? activeStudent?.id ?? '' : ''),
   );
+  const [studentSearch, setStudentSearch] = useState('');
   const [details, setDetails] = useState<StudentFeeDetailsResponse | null>(null);
   const [feeStructures, setFeeStructures] = useState<FeeStructureItem[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -279,22 +281,109 @@ export const StudentFeeDetails: React.FC = () => {
       />
 
       <div className="card no-print" style={{ marginBottom: 16, padding: 16 }}>
-        <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
-          {isParent ? 'Select Linked Child' : 'Select Student'}
-        </label>
-        <select
-          className="select"
-          value={selectedStudentId}
-          onChange={(e) => handleSelectStudent(e.target.value)}
-          disabled={loadingList}
-        >
-          <option value="">Choose a student...</option>
-          {students.map((stu) => (
-            <option key={stu.id} value={stu.id}>
-              {stu.fullName} ({stu.admissionNo}) — {stu.section?.schoolClass?.name ?? ''} {stu.section?.name ?? ''}
-            </option>
-          ))}
-        </select>
+        {(!isParent || students.length > 1) ? (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: 12,
+              alignItems: 'end',
+            }}
+          >
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
+                Search Student
+              </label>
+              <div style={{ position: 'relative' }}>
+                <Search
+                  size={15}
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: 'var(--text-muted)',
+                    pointerEvents: 'none',
+                  }}
+                />
+                <input
+                  className="input"
+                  style={{ paddingLeft: 32 }}
+                  placeholder="Search by name, class, or section..."
+                  aria-label="Search student by name, class, or section"
+                  value={studentSearch}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setStudentSearch(nextVal);
+                    if (nextVal.trim()) {
+                      const matches = filterAndRankBySearch(students, nextVal, (stu) => [
+                        stu.fullName,
+                        stu.admissionNo,
+                        stu.rollNo,
+                        ...buildClassSectionSearchTokens(stu.section?.schoolClass?.name, stu.section?.name),
+                      ]);
+                      if (matches.length > 0 && !matches.some((m) => m.id === selectedStudentId)) {
+                        handleSelectStudent(matches[0].id);
+                      }
+                    }
+                  }}
+                />
+              </div>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
+                {isParent ? 'Select Linked Child' : 'Select Student'}
+              </label>
+              <select
+                className="select"
+                value={selectedStudentId}
+                onChange={(e) => handleSelectStudent(e.target.value)}
+                disabled={loadingList}
+              >
+                {(() => {
+                  const visibleStudents = filterAndRankBySearch(students, studentSearch, (stu) => [
+                    stu.fullName,
+                    stu.admissionNo,
+                    stu.rollNo,
+                    ...buildClassSectionSearchTokens(stu.section?.schoolClass?.name, stu.section?.name),
+                  ]);
+                  if (visibleStudents.length === 0) {
+                    return <option value="">No matching students found</option>;
+                  }
+                  return (
+                    <>
+                      <option value="">Choose a student...</option>
+                      {visibleStudents.map((stu) => (
+                        <option key={stu.id} value={stu.id}>
+                          {stu.fullName} ({stu.admissionNo}) — {stu.section?.schoolClass?.name ?? ''} {stu.section?.name ?? ''}
+                        </option>
+                      ))}
+                    </>
+                  );
+                })()}
+              </select>
+            </div>
+          </div>
+        ) : (
+          <>
+            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
+              {isParent ? 'Select Linked Child' : 'Select Student'}
+            </label>
+            <select
+              className="select"
+              value={selectedStudentId}
+              onChange={(e) => handleSelectStudent(e.target.value)}
+              disabled={loadingList}
+            >
+              <option value="">Choose a student...</option>
+              {students.map((stu) => (
+                <option key={stu.id} value={stu.id}>
+                  {stu.fullName} ({stu.admissionNo}) — {stu.section?.schoolClass?.name ?? ''} {stu.section?.name ?? ''}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
       </div>
 
       {loadingList || loadingDetails ? (

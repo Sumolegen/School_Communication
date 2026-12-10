@@ -15,11 +15,13 @@ import {
   assertClassAccess,
   assertSectionAccess,
   assertStudentAccess,
+  buildClassSectionSearchTokens,
   buildPaginatedResult,
   generateTemporaryPin,
   hashSecret,
   isFullSchoolAdmin,
   normalizePagination,
+  parseClassSectionSplit,
   resolveEffectiveSchoolId,
   sortBySearchPrefix,
 } from '@shared/utils';
@@ -83,6 +85,16 @@ export class ParentsService {
                       OR: [
                         { fullName: { contains: trimmedSearch, mode: 'insensitive' } },
                         { admissionNo: { contains: trimmedSearch, mode: 'insensitive' } },
+                        { section: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+                        { section: { schoolClass: { name: { contains: trimmedSearch, mode: 'insensitive' } } } },
+                        ...parseClassSectionSplit(trimmedSearch).map((s) => ({
+                          section: {
+                            AND: [
+                              { schoolClass: { name: { contains: s.classQuery, mode: 'insensitive' as const } } },
+                              { name: { contains: s.sectionQuery, mode: 'insensitive' as const } },
+                            ],
+                          },
+                        })),
                       ],
                     },
                   },
@@ -148,6 +160,9 @@ export class ParentsService {
         p.email,
         ...p.parentLinks.map((l) => l.student.fullName),
         ...p.parentLinks.map((l) => l.student.admissionNo),
+        ...p.parentLinks.flatMap((l) =>
+          buildClassSectionSearchTokens(l.student.section?.schoolClass?.name, l.student.section?.name),
+        ),
       ]);
       return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
     }

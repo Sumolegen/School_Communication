@@ -14,6 +14,7 @@ import {
   hashSecret,
   isFullSchoolAdmin,
   normalizePagination,
+  parseClassSectionSplit,
   resolveEffectiveSchoolId,
   toDateOnly,
 } from '@shared/utils';
@@ -122,13 +123,18 @@ export class ProfilesService {
     const prefixPattern = trimmedSearch ? `${trimmedSearch}%` : null;
     const wordPrefixPattern = trimmedSearch ? `% ${trimmedSearch}%` : null;
     const prefixOrderClause = prefixPattern
-      ? Prisma.sql`CASE WHEN sp.full_name ILIKE ${prefixPattern} THEN 0 WHEN sp.full_name ILIKE ${wordPrefixPattern} OR sp.admission_no ILIKE ${prefixPattern} OR COALESCE(sp.roll_no, '') ILIKE ${prefixPattern} THEN 1 ELSE 2 END ASC, sp.full_name ASC,`
+      ? Prisma.sql`CASE WHEN sp.full_name ILIKE ${prefixPattern} THEN 0 WHEN sp.full_name ILIKE ${wordPrefixPattern} OR sp.admission_no ILIKE ${prefixPattern} OR COALESCE(sp.roll_no, '') ILIKE ${prefixPattern} OR sc.name ILIKE ${prefixPattern} OR sec.name ILIKE ${prefixPattern} THEN 1 ELSE 2 END ASC, sp.full_name ASC,`
       : Prisma.empty;
     const searchClause = searchPattern
       ? Prisma.sql`AND (
           sp.full_name ILIKE ${searchPattern}
           OR sp.admission_no ILIKE ${searchPattern}
           OR sp.roll_no ILIKE ${searchPattern}
+          OR sc.name ILIKE ${searchPattern}
+          OR sec.name ILIKE ${searchPattern}
+          OR (sc.name || ' ' || sec.name) ILIKE ${searchPattern}
+          OR (sc.name || '-' || sec.name) ILIKE ${searchPattern}
+          OR (sc.name || ' - ' || sec.name) ILIKE ${searchPattern}
         )`
       : Prisma.empty;
 
@@ -221,6 +227,16 @@ export class ProfilesService {
               { fullName: { contains: trimmedSearch, mode: 'insensitive' } },
               { admissionNo: { contains: trimmedSearch, mode: 'insensitive' } },
               { rollNo: { contains: trimmedSearch, mode: 'insensitive' } },
+              { section: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+              { section: { schoolClass: { name: { contains: trimmedSearch, mode: 'insensitive' } } } },
+              ...parseClassSectionSplit(trimmedSearch).map((s) => ({
+                section: {
+                  AND: [
+                    { schoolClass: { name: { contains: s.classQuery, mode: 'insensitive' } } },
+                    { name: { contains: s.sectionQuery, mode: 'insensitive' } },
+                  ],
+                },
+              })),
             ],
           }
         : {}),

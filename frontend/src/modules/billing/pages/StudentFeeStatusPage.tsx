@@ -10,7 +10,7 @@ import { ROUTES } from '@/constants';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ClassSection, SchoolClass, StudentRecord } from '@/types';
-import { sortBySearchPrefix } from '@/utils';
+import { buildClassSectionSearchTokens, filterAndRankBySearch } from '@/utils';
 import { PaymentStatusBadge } from '../components/PaymentStatusBadge';
 import { billingApi } from '../services/billing.api';
 import { FeeRecordItem } from '../types/billing.types';
@@ -161,23 +161,17 @@ export const StudentFeeStatusPage: React.FC = () => {
   }, [feeRecords, students, termFilter]);
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
     const filtered = rows.filter((row) => {
       if (classId && row.classId !== classId) return false;
       if (sectionId && row.sectionId !== sectionId) return false;
       if (statusFilter && row.status !== statusFilter) return false;
-      if (q) {
-        const nameMatch = row.student.fullName.toLowerCase().includes(q);
-        const admMatch = row.student.admissionNo.toLowerCase().includes(q);
-        const rollMatch = (row.student.rollNo ?? '').toLowerCase().includes(q);
-        if (!nameMatch && !admMatch && !rollMatch) return false;
-      }
       return true;
     });
-    return sortBySearchPrefix(filtered, search, (row) => [
+    return filterAndRankBySearch(filtered, search, (row) => [
       row.student.fullName,
       row.student.admissionNo,
       row.student.rollNo,
+      ...buildClassSectionSearchTokens(row.className, row.sectionName),
     ]);
   }, [rows, classId, sectionId, statusFilter, search]);
 
@@ -218,7 +212,7 @@ export const StudentFeeStatusPage: React.FC = () => {
             <input
               className="input"
               style={{ paddingLeft: 32 }}
-              placeholder="Search student name or admission no..."
+              placeholder="Search by name, class, section, or adm no..."
               aria-label="Search student"
               value={search}
               onChange={(e) => setSearch(e.target.value)}

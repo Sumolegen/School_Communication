@@ -12,6 +12,7 @@ import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
 import {
   assertStudentAccess,
+  buildClassSectionSearchTokens,
   buildPaginatedResult,
   getStudentOrParentSectionIds,
   hashSecret,
@@ -19,6 +20,7 @@ import {
   isSecretaryAllowedClass,
   isVicePrincipalAllowedClass,
   normalizePagination,
+  parseClassSectionSplit,
   resolveEffectiveSchoolId,
   sortBySearchPrefix,
 } from '@shared/utils';
@@ -218,6 +220,41 @@ export class StaffService {
               { employeeCode: { contains: trimmedSearch, mode: 'insensitive' } },
               { designation: { contains: trimmedSearch, mode: 'insensitive' } },
               { user: { fullName: { contains: trimmedSearch, mode: 'insensitive' } } },
+              {
+                staffAssignments: {
+                  some: {
+                    OR: [
+                      { section: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+                      { section: { schoolClass: { name: { contains: trimmedSearch, mode: 'insensitive' } } } },
+                      ...parseClassSectionSplit(trimmedSearch).map((s) => ({
+                        section: {
+                          schoolClass: { name: { contains: s.classQuery, mode: 'insensitive' as const } },
+                          name: { contains: s.sectionQuery, mode: 'insensitive' as const },
+                        },
+                      })),
+                    ],
+                  },
+                },
+              },
+              {
+                classTeacherSections: {
+                  some: {
+                    OR: [
+                      { name: { contains: trimmedSearch, mode: 'insensitive' } },
+                      { schoolClass: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+                      ...parseClassSectionSplit(trimmedSearch).map((s) => ({
+                        schoolClass: { name: { contains: s.classQuery, mode: 'insensitive' as const } },
+                        name: { contains: s.sectionQuery, mode: 'insensitive' as const },
+                      })),
+                    ],
+                  },
+                },
+              },
+              {
+                secretaryClassAssignments: {
+                  some: { schoolClass: { name: { contains: trimmedSearch, mode: 'insensitive' } } },
+                },
+              },
             ],
           }
         : {}),
@@ -246,7 +283,18 @@ export class StaffService {
           ),
         ),
       trimmedSearch,
-      (s) => [s.user?.fullName, s.employeeCode, s.designation],
+      (s) => [
+        s.user?.fullName,
+        s.employeeCode,
+        s.designation,
+        ...(s.staffAssignments ?? []).flatMap((a: any) =>
+          buildClassSectionSearchTokens(a.section?.schoolClass?.name, a.section?.name),
+        ),
+        ...(s.classTeacherSections ?? []).flatMap((sec: any) =>
+          buildClassSectionSearchTokens(sec.schoolClass?.name, sec.name),
+        ),
+        ...(s.assignedClasses ?? []).map((c: any) => c?.name),
+      ],
     );
 
     const total = visible.length;

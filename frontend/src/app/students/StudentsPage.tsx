@@ -15,7 +15,7 @@ import { useAuth, useDebounce, useNotifications, usePermissions } from '@/hooks'
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { ClassSection, SchoolClass, StudentRecord, StudentStatus } from '@/types';
-import { sortBySearchPrefix } from '@/utils';
+import { buildClassSectionSearchTokens, sortBySearchPrefix } from '@/utils';
 
 interface ParentDirectoryOption {
   id: string;
@@ -168,6 +168,7 @@ export const StudentsPage: React.FC = () => {
             s.fullName,
             s.admissionNo,
             s.rollNo,
+            ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
           ]),
         );
         setTotalPages(cachedStudents.meta.totalPages);
@@ -186,6 +187,7 @@ export const StudentsPage: React.FC = () => {
             s.fullName,
             s.admissionNo,
             s.rollNo,
+            ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
           ]),
         );
         setTotalPages(stuRes.meta.totalPages);
@@ -438,7 +440,7 @@ export const StudentsPage: React.FC = () => {
           <input
             className="input"
             style={{ paddingLeft: 36 }}
-            placeholder="Search by student name, admission no, or roll no..."
+            placeholder="Search by name, class, section, or admission no..."
             value={search}
             onChange={(e) => {
               setPage(1);

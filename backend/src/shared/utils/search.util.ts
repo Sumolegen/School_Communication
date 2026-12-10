@@ -17,6 +17,39 @@ function computeSearchRank(fields: Array<string | null | undefined>, query: stri
   return 2;
 }
 
+export function buildClassSectionSearchTokens(
+  className?: string | null,
+  sectionName?: string | null,
+): string[] {
+  const cls = (className ?? '').trim();
+  const sec = (sectionName ?? '').trim();
+  const tokens: string[] = [];
+  if (cls) tokens.push(cls);
+  if (sec) tokens.push(sec);
+  if (cls && sec) {
+    tokens.push(`${cls} ${sec}`, `${cls}-${sec}`, `${cls} - ${sec}`);
+  }
+  return tokens;
+}
+
+/**
+ * Splits queries like "LKG A", "LKG-A", or "Class 5 - A" into [classPart, sectionPart] pairs
+ * so Prisma queries can match across separate class and section columns.
+ */
+export function parseClassSectionSplit(query: string): Array<{ classQuery: string; sectionQuery: string }> {
+  const cleaned = query.trim().replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ');
+  const parts = cleaned.split(' ').filter(Boolean);
+  if (parts.length < 2) return [];
+  const splits: Array<{ classQuery: string; sectionQuery: string }> = [];
+  for (let i = 1; i < parts.length; i += 1) {
+    splits.push({
+      classQuery: parts.slice(0, i).join(' '),
+      sectionQuery: parts.slice(i).join(' '),
+    });
+  }
+  return splits;
+}
+
 /**
  * Reorders items matching a search query so primary values starting with the query come first.
  */

@@ -6,7 +6,7 @@ import { useAuth, useDebounce, usePermissions } from '@/hooks';
 import { billingApi, FeeRecordItem, PaymentStatusBadge } from '@/modules/billing';
 import { studentsService } from '@/services/students.service';
 import { StudentRecord } from '@/types';
-import { sortBySearchPrefix } from '@/utils';
+import { buildClassSectionSearchTokens, filterAndRankBySearch, sortBySearchPrefix } from '@/utils';
 
 interface StudentSearchEntry {
   student: StudentRecord;
@@ -83,21 +83,19 @@ export const TopBarSearch: React.FC = () => {
     }
 
     let active = true;
-    const qLower = debouncedQuery.toLowerCase();
     setSearching(true);
 
     const isParentOrStudent = user.role === 'PARENT' || user.role === 'STUDENT';
     const studentPromise = isParentOrStudent
       ? Promise.resolve(
-          linkedStudents
-            .filter(
-              (s) =>
-                s.fullName.toLowerCase().includes(qLower) ||
-                s.admissionNo.toLowerCase().includes(qLower),
-            )
-            .slice(0, 8),
+          filterAndRankBySearch(linkedStudents, debouncedQuery, (s) => [
+            s.fullName,
+            s.admissionNo,
+            s.rollNo,
+            ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
+          ]).slice(0, 8),
         )
-      : hasPermission('STUDENT_VIEW')
+      : hasPermission('STUDENT_VIEW') || canViewBilling
         ? studentsService
             .listStudents({ search: debouncedQuery, limit: 15 })
             .then((r) => r.items)
@@ -125,6 +123,7 @@ export const TopBarSearch: React.FC = () => {
         s.fullName,
         s.admissionNo,
         s.rollNo,
+        ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
       ]);
 
       setResults(
@@ -198,8 +197,8 @@ export const TopBarSearch: React.FC = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search student name..."
-            aria-label="Search student name"
+            placeholder="Search name, class, section..."
+            aria-label="Search student by name, class, or section"
             style={{
               border: 'none',
               outline: 'none',

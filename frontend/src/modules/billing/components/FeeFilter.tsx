@@ -29,7 +29,7 @@ export const FeeFilter: React.FC<FeeFilterProps> = ({
   showMethod = false,
   showDateRange = false,
   showSearch = true,
-  searchPlaceholder = 'Search by student name or admission no...',
+  searchPlaceholder = 'Search by name, class, section, or adm no...',
 }) => {
   const update = (patch: Partial<BillingFilterParams>) => {
     onChange({ ...value, ...patch, page: 1 });

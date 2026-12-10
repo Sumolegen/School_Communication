@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
 import { BarChart } from '@/components/charts/BarChart';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
@@ -9,6 +10,7 @@ import { analyticsService } from '@/services/analytics.service';
 import { getApiErrorMessage } from '@/services/api';
 import { studentsService } from '@/services/students.service';
 import { StudentAnalyticsResponse, StudentRecord } from '@/types';
+import { buildClassSectionSearchTokens, filterAndRankBySearch } from '@/utils';
 
 export const StudentPerformancePage: React.FC = () => {
   const { user, activeStudent } = useAuth();
@@ -26,6 +28,7 @@ export const StudentPerformancePage: React.FC = () => {
   const initialAnalytics = initialStudentId ? analyticsService.getCachedStudentPerformance(initialStudentId) : null;
 
   const [students, setStudents] = useState<StudentRecord[]>(initialStudentList);
+  const [studentSearch, setStudentSearch] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId);
   const [data, setData] = useState<StudentAnalyticsResponse | null>(initialAnalytics);
   const [loading, setLoading] = useState(!initialAnalytics);
@@ -111,13 +114,72 @@ export const StudentPerformancePage: React.FC = () => {
       <PageHeader title="Student Performance Analytics" subtitle="Subject proficiency breakdown and term progression" />
 
       {isStaffOrAdmin && students.length > 0 && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <select className="select" style={{ width: 'auto', minWidth: 240 }} value={selectedStudentId} onChange={(e) => setSelectedStudentId(e.target.value)}>
-            {students.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.fullName} ({s.admissionNo})
-              </option>
-            ))}
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: 12,
+            alignItems: 'center',
+          }}
+        >
+          <div style={{ position: 'relative' }}>
+            <Search
+              size={15}
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 32 }}
+              placeholder="Search by name, class, or section..."
+              aria-label="Search student by name, class, or section"
+              value={studentSearch}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setStudentSearch(nextVal);
+                if (nextVal.trim()) {
+                  const matches = filterAndRankBySearch(students, nextVal, (s) => [
+                    s.fullName,
+                    s.admissionNo,
+                    s.rollNo,
+                    ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
+                  ]);
+                  if (matches.length > 0 && !matches.some((m) => m.id === selectedStudentId)) {
+                    setSelectedStudentId(matches[0].id);
+                  }
+                }
+              }}
+            />
+          </div>
+          <select
+            className="select"
+            value={selectedStudentId}
+            onChange={(e) => setSelectedStudentId(e.target.value)}
+          >
+            {(() => {
+              const filtered = filterAndRankBySearch(students, studentSearch, (s) => [
+                s.fullName,
+                s.admissionNo,
+                s.rollNo,
+                ...buildClassSectionSearchTokens(s.section?.schoolClass?.name, s.section?.name),
+              ]);
+              if (filtered.length === 0) {
+                return <option value="">No matching students found</option>;
+              }
+              return filtered.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.fullName} ({s.admissionNo}){s.section?.schoolClass?.name ? ` — ${s.section.schoolClass.name} ${s.section.name ?? ''}` : ''}
+                </option>
+              ));
+            })()}
           </select>
         </div>
       )}

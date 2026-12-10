@@ -39,6 +39,7 @@ export const AuditLogsPage: React.FC = () => {
       setLogs(
         sortBySearchPrefix(res.items, debouncedSearch, (l) => [
           l.actorUser?.fullName,
+          l.schoolClass?.name,
           l.action,
           l.description,
         ]),
@@ -72,7 +73,7 @@ export const AuditLogsPage: React.FC = () => {
           <input
             className="input"
             style={{ paddingLeft: 36 }}
-            placeholder="Search by actor name, action, or description..."
+            placeholder="Search by name, class, action, or description..."
             value={search}
             onChange={(e) => {
               setPage(1);
