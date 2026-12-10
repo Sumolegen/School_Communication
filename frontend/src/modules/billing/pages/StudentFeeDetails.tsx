@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { CreditCard, Plus, Search, UserCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { CreditCard, Plus, Search, UserCheck, X } from 'lucide-react';
 import { EmptyState } from '@/components/cards/EmptyState';
 import { ErrorState } from '@/components/cards/ErrorState';
 import { LoadingState } from '@/components/cards/LoadingState';
@@ -8,7 +8,6 @@ import { Badge } from '@/components/common/Badge';
 import { Button } from '@/components/common/Button';
 import { Modal } from '@/components/modals/Modal';
 import { PageHeader } from '@/components/navigation/PageHeader';
-import { ROUTES } from '@/constants';
 import { useAuth, useNotifications, usePermissions } from '@/hooks';
 import { getApiErrorMessage } from '@/services/api';
 import { authService } from '@/services/auth.service';
@@ -54,6 +53,8 @@ export const StudentFeeDetails: React.FC = () => {
     searchParams.get('studentId') ?? (isParent ? activeStudent?.id ?? '' : ''),
   );
   const [studentSearch, setStudentSearch] = useState('');
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
   const [details, setDetails] = useState<StudentFeeDetailsResponse | null>(null);
   const [feeStructures, setFeeStructures] = useState<FeeStructureItem[]>([]);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
@@ -73,6 +74,16 @@ export const StudentFeeDetails: React.FC = () => {
     receiptNumber: string;
     auditRecords: PaymentAuditRecordItem[];
   } | null>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSearchDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -256,135 +267,176 @@ export const StudentFeeDetails: React.FC = () => {
             : 'Complete fee ledger, installment payments, and adjustment audit trail per student'
         }
         actions={
-          !isParent ? (
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <Link to={ROUTES.BILLING_STUDENT_FEE_STATUS}>
-                <Button type="button" variant="outline">
-                  Student Fee Status
-                </Button>
-              </Link>
-              {canManage && selectedStudentId && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  onClick={() => {
-                    setEditingFeeRecord(null);
-                    setFeeModalOpen(true);
-                  }}
-                >
-                  <Plus size={16} /> Add Student Fee
-                </Button>
-              )}
-            </div>
+          !isParent && canManage && selectedStudentId ? (
+            <Button
+              type="button"
+              variant="primary"
+              onClick={() => {
+                setEditingFeeRecord(null);
+                setFeeModalOpen(true);
+              }}
+            >
+              <Plus size={16} /> Add Student Fee
+            </Button>
           ) : undefined
         }
       />
 
-      <div className="card no-print" style={{ marginBottom: 16, padding: 16 }}>
-        {(!isParent || students.length > 1) ? (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: 12,
-              alignItems: 'end',
-            }}
-          >
-            <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
-                Search Student
-              </label>
-              <div style={{ position: 'relative' }}>
-                <Search
-                  size={15}
-                  style={{
-                    position: 'absolute',
-                    left: 10,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: 'var(--text-muted)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  className="input"
-                  style={{ paddingLeft: 32 }}
-                  placeholder="Search by name, class, or section..."
-                  aria-label="Search student by name, class, or section"
-                  value={studentSearch}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setStudentSearch(nextVal);
-                    if (nextVal.trim()) {
-                      const matches = filterAndRankBySearch(students, nextVal, (stu) => [
-                        stu.fullName,
-                        stu.admissionNo,
-                        stu.rollNo,
-                        ...buildClassSectionSearchTokens(stu.section?.schoolClass?.name, stu.section?.name),
-                      ]);
-                      if (matches.length > 0 && !matches.some((m) => m.id === selectedStudentId)) {
-                        handleSelectStudent(matches[0].id);
-                      }
-                    }
-                  }}
-                />
-              </div>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
-                {isParent ? 'Select Linked Child' : 'Select Student'}
-              </label>
-              <select
-                className="select"
-                value={selectedStudentId}
-                onChange={(e) => handleSelectStudent(e.target.value)}
-                disabled={loadingList}
-              >
-                {(() => {
-                  const visibleStudents = filterAndRankBySearch(students, studentSearch, (stu) => [
+      {(!isParent || students.length > 1) && (
+        <div
+          ref={searchContainerRef}
+          className="card no-print"
+          style={{ marginBottom: 16, padding: 16, position: 'relative' }}
+        >
+          <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
+            {isParent ? 'Search Linked Child' : 'Search Student'}
+          </label>
+          <div style={{ position: 'relative' }}>
+            <Search
+              size={15}
+              style={{
+                position: 'absolute',
+                left: 10,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 32, paddingRight: studentSearch ? 32 : undefined }}
+              placeholder="Search by name, class, or section..."
+              aria-label="Search student by name, class, or section"
+              value={studentSearch}
+              disabled={loadingList}
+              onFocus={() => setSearchDropdownOpen(true)}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setStudentSearch(nextVal);
+                setSearchDropdownOpen(true);
+                if (nextVal.trim()) {
+                  const matches = filterAndRankBySearch(students, nextVal, (stu) => [
                     stu.fullName,
                     stu.admissionNo,
                     stu.rollNo,
                     ...buildClassSectionSearchTokens(stu.section?.schoolClass?.name, stu.section?.name),
                   ]);
-                  if (visibleStudents.length === 0) {
-                    return <option value="">No matching students found</option>;
+                  if (matches.length > 0 && !matches.some((m) => m.id === selectedStudentId)) {
+                    handleSelectStudent(matches[0].id);
                   }
-                  return (
-                    <>
-                      <option value="">Choose a student...</option>
-                      {visibleStudents.map((stu) => (
-                        <option key={stu.id} value={stu.id}>
-                          {stu.fullName} ({stu.admissionNo}) — {stu.section?.schoolClass?.name ?? ''} {stu.section?.name ?? ''}
-                        </option>
-                      ))}
-                    </>
-                  );
-                })()}
-              </select>
-            </div>
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearchDropdownOpen(false);
+                } else if (e.key === 'Enter') {
+                  const matches = filterAndRankBySearch(students, studentSearch, (stu) => [
+                    stu.fullName,
+                    stu.admissionNo,
+                    stu.rollNo,
+                    ...buildClassSectionSearchTokens(stu.section?.schoolClass?.name, stu.section?.name),
+                  ]);
+                  if (matches[0]) {
+                    handleSelectStudent(matches[0].id);
+                    setSearchDropdownOpen(false);
+                  }
+                }
+              }}
+            />
+            {studentSearch && (
+              <button
+                type="button"
+                aria-label="Clear student search"
+                onClick={() => setStudentSearch('')}
+                style={{
+                  position: 'absolute',
+                  right: 10,
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  border: 'none',
+                  background: 'transparent',
+                  padding: 2,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  color: 'var(--text-muted)',
+                }}
+              >
+                <X size={14} />
+              </button>
+            )}
           </div>
-        ) : (
-          <>
-            <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, marginBottom: 6, color: 'var(--text-secondary)' }}>
-              {isParent ? 'Select Linked Child' : 'Select Student'}
-            </label>
-            <select
-              className="select"
-              value={selectedStudentId}
-              onChange={(e) => handleSelectStudent(e.target.value)}
-              disabled={loadingList}
+
+          {searchDropdownOpen && (
+            <div
+              className="card hide-scrollbar"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 6px)',
+                left: 0,
+                right: 0,
+                maxHeight: 300,
+                overflowY: 'auto',
+                padding: 8,
+                zIndex: 40,
+                boxShadow: '0 10px 28px rgba(15, 41, 74, 0.14)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
             >
-              <option value="">Choose a student...</option>
-              {students.map((stu) => (
-                <option key={stu.id} value={stu.id}>
-                  {stu.fullName} ({stu.admissionNo}) — {stu.section?.schoolClass?.name ?? ''} {stu.section?.name ?? ''}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-      </div>
+              {(() => {
+                const visibleStudents = filterAndRankBySearch(students, studentSearch, (stu) => [
+                  stu.fullName,
+                  stu.admissionNo,
+                  stu.rollNo,
+                  ...buildClassSectionSearchTokens(stu.section?.schoolClass?.name, stu.section?.name),
+                ]);
+                if (visibleStudents.length === 0) {
+                  return (
+                    <div style={{ padding: '8px 10px', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                      No matching students found.
+                    </div>
+                  );
+                }
+                return visibleStudents.map((stu) => {
+                  const isActive = stu.id === selectedStudentId;
+                  const classLabel = [stu.section?.schoolClass?.name, stu.section?.name].filter(Boolean).join(' ');
+                  return (
+                    <button
+                      key={stu.id}
+                      type="button"
+                      onClick={() => {
+                        handleSelectStudent(stu.id);
+                        setSearchDropdownOpen(false);
+                      }}
+                      style={{
+                        width: '100%',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        padding: '8px 12px',
+                        border: `1px solid ${isActive ? 'var(--brand-accent)' : 'var(--border-color)'}`,
+                        borderRadius: 8,
+                        background: isActive ? 'var(--bg-muted)' : '#ffffff',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                        <strong style={{ color: 'var(--brand-primary)' }}>{stu.fullName}</strong>
+                        {classLabel ? ` • ${classLabel}` : ''}
+                        {` • Adm: ${stu.admissionNo}`}
+                      </span>
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          )}
+        </div>
+      )}
 
       {loadingList || loadingDetails ? (
         <LoadingState message="Loading student fee details..." />
@@ -504,9 +556,6 @@ export const StudentFeeDetails: React.FC = () => {
                       setSelectedFeeRecordIds((prev) =>
                         checked ? (prev.includes(rec.id) ? prev : [...prev, rec.id]) : prev.filter((id) => id !== rec.id),
                       )
-                    }
-                    onToggleSelectAll={(checked) =>
-                      setSelectedFeeRecordIds(checked ? unpaidRecords.map((r) => r.id) : [])
                     }
                     onEditRecord={(rec) => {
                       setEditingFeeRecord(rec);
