@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Check, FileText, LayoutGrid, Printer, Receipt, Sparkles } from 'lucide-react';
 import { Button } from '@/components/common/Button';
-import { FeeReceiptData } from '../types/billing.types';
+import { BillingPaymentStatus, FeeReceiptData } from '../types/billing.types';
 import { formatCurrency, PAYMENT_METHOD_LABELS } from '../utils/billing.utils';
 import { PaymentDateTime } from './PaymentDateTime';
 import { PaymentStatusBadge } from './PaymentStatusBadge';
@@ -44,6 +44,7 @@ const BILL_TEMPLATES: BillTemplateOption[] = [
 
 interface FeeReceiptProps {
   receipt: FeeReceiptData;
+  receipts?: FeeReceiptData[];
   onClose?: () => void;
   defaultTemplate?: BillTemplateId;
 }
@@ -66,20 +67,47 @@ const CLASSIC_TD_STYLE: React.CSSProperties = {
   borderBottom: '1px solid #e2e8f0',
 };
 
+function roundMoney(value: number): number {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
+function resolveCombinedStatus(items: FeeReceiptData[], balanceSum: number, paidSum: number): BillingPaymentStatus | undefined {
+  if (items.length === 1) {
+    return items[0].feeRecord?.paymentStatus;
+  }
+  if (balanceSum < 0) return 'OVERPAID';
+  if (balanceSum === 0) return 'PAID';
+  if (paidSum > 0) return 'PARTIALLY_PAID';
+  return 'PENDING';
+}
+
 export const FeeReceipt: React.FC<FeeReceiptProps> = ({
   receipt,
+  receipts,
   onClose,
   defaultTemplate = 'classic',
 }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<BillTemplateId>(defaultTemplate);
   const receiptPreviewRef = useRef<HTMLDivElement | null>(null);
 
-  const methodLabel = PAYMENT_METHOD_LABELS[receipt.paymentMethod] ?? receipt.paymentMethod;
-  const recordedByName = receipt.recordedBy?.fullName ?? 'Authorized Staff';
-  const recordedByDesig = receipt.recordedBy?.staffProfile?.designation
-    ? ` (${receipt.recordedBy.staffProfile.designation})`
+  const items = receipts && receipts.length > 0 ? receipts : [receipt];
+  const primary = items[0];
+  const isMultiTerm = items.length > 1;
+
+  const totalSum = roundMoney(items.reduce((sum, item) => sum + Number(item.feeRecord?.totalFeeAmount ?? 0), 0));
+  const discountSum = roundMoney(items.reduce((sum, item) => sum + Number(item.feeRecord?.discountAmount ?? 0), 0));
+  const finalSum = roundMoney(items.reduce((sum, item) => sum + Number(item.feeRecord?.finalFeeAmount ?? 0), 0));
+  const paidNowSum = roundMoney(items.reduce((sum, item) => sum + Number(item.amountPaid ?? 0), 0));
+  const balanceSum = roundMoney(items.reduce((sum, item) => sum + Number(item.feeRecord?.balanceAmount ?? 0), 0));
+  const combinedStatus = resolveCombinedStatus(items, balanceSum, paidNowSum);
+
+  const methodLabel = PAYMENT_METHOD_LABELS[primary.paymentMethod] ?? primary.paymentMethod;
+  const recordedByName = primary.recordedBy?.fullName ?? 'Authorized Staff';
+  const recordedByDesig = primary.recordedBy?.staffProfile?.designation
+    ? ` (${primary.recordedBy.staffProfile.designation})`
     : '';
-  const contactLine = [receipt.school?.contactPhone, receipt.school?.contactEmail].filter(Boolean).join(' • ');
+  const contactLine = [primary.school?.contactPhone, primary.school?.contactEmail].filter(Boolean).join(' • ');
+  const receiptHeadline = isMultiTerm ? `${primary.receiptNumber} (+${items.length - 1})` : primary.receiptNumber;
 
   const handlePrint = () => {
     const container = receiptPreviewRef.current;
@@ -113,7 +141,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
         ? '@page { size: 80mm auto; margin: 4mm; }'
         : '@page { size: A4; margin: 12mm; }';
 
-    const safeReceiptNo = String(receipt.receiptNumber ?? '').replace(/[&<>"]/g, '');
+    const safeReceiptNo = String(primary.receiptNumber ?? '').replace(/[&<>"]/g, '');
 
     doc.open();
     doc.write(`<!doctype html>
@@ -226,7 +254,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
         </div>
       </div>
 
-      {/* Live Single-Bill Preview */}
+      {/* Live Single-Bill Preview (supports single or multiple selected term entries) */}
       <div ref={receiptPreviewRef}>
         {selectedTemplate === 'classic' && (
           <div
@@ -251,11 +279,11 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
             >
               <div>
                 <h2 style={{ margin: 0, color: 'var(--brand-primary)', fontSize: '1.22rem' }}>
-                  {receipt.school?.name ?? 'School Fee Receipt'}
+                  {primary.school?.name ?? 'School Fee Receipt'}
                 </h2>
-                {receipt.school?.address && (
+                {primary.school?.address && (
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 }}>
-                    {receipt.school.address}
+                    {primary.school.address}
                   </div>
                 )}
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>{contactLine}</div>
@@ -265,13 +293,13 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   Official Fee Receipt
                 </div>
                 <div style={{ fontSize: '1.02rem', fontWeight: 700, color: 'var(--brand-primary)' }}>
-                  {receipt.receiptNumber}
+                  {receiptHeadline}
                 </div>
                 <div style={{ marginTop: 4 }}>
                   <PaymentDateTime
-                    timestamp={receipt.paidAt}
-                    storedDate={receipt.paymentDate}
-                    storedTime={receipt.paymentTime}
+                    timestamp={primary.paidAt}
+                    storedDate={primary.paymentDate}
+                    storedTime={primary.paymentTime}
                     showZoneLabel
                   />
                 </div>
@@ -284,13 +312,13 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   STUDENT DETAILS
                 </div>
                 <div>
-                  <strong>{receipt.feeRecord?.studentName}</strong>
+                  <strong>{primary.feeRecord?.studentName}</strong>
                 </div>
-                <div>Admission No: {receipt.feeRecord?.admissionNo}</div>
+                <div>Admission No: {primary.feeRecord?.admissionNo}</div>
                 <div>
-                  Class: {receipt.feeRecord?.className} - {receipt.feeRecord?.sectionName}
+                  Class: {primary.feeRecord?.className} - {primary.feeRecord?.sectionName}
                 </div>
-                <div>Academic Year: {receipt.feeRecord?.academicYearName}</div>
+                <div>Academic Year: {primary.feeRecord?.academicYearName}</div>
               </div>
 
               <div style={{ padding: 12, background: 'var(--bg-muted)', borderRadius: 'var(--radius-sm)' }}>
@@ -298,12 +326,12 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   PAYMENT ENTRY DETAILS
                 </div>
                 <div>Method: {methodLabel}</div>
-                <div>Reference No: {receipt.referenceNumber || 'N/A'}</div>
+                <div>Reference No: {primary.referenceNumber || 'N/A'}</div>
                 <div>
                   Recorded By: {recordedByName}
                   {recordedByDesig}
                 </div>
-                {receipt.remarks && <div>Remarks: {receipt.remarks}</div>}
+                {primary.remarks && <div>Remarks: {primary.remarks}</div>}
               </div>
             </div>
 
@@ -311,27 +339,50 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                 <thead>
                   <tr>
-                    <th style={{ ...CLASSIC_TH_STYLE, width: '21%' }}>Category</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '24%' }}>Category</th>
                     <th style={{ ...CLASSIC_TH_STYLE, width: '15%' }}>Total</th>
-                    <th style={{ ...CLASSIC_TH_STYLE, width: '15%' }}>Discount</th>
-                    <th style={{ ...CLASSIC_TH_STYLE, width: '16%' }}>Final Fee</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '14%' }}>Discount</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '15%' }}>Final Fee</th>
                     <th style={{ ...CLASSIC_TH_STYLE, width: '17%' }}>Paid Now</th>
-                    <th style={{ ...CLASSIC_TH_STYLE, width: '16%' }}>Balance</th>
+                    <th style={{ ...CLASSIC_TH_STYLE, width: '15%' }}>Balance</th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr>
-                    <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 600 }}>{receipt.feeRecord?.feeCategory}</td>
-                    <td style={CLASSIC_TD_STYLE}>{formatCurrency(receipt.feeRecord?.totalFeeAmount)}</td>
-                    <td style={CLASSIC_TD_STYLE}>{formatCurrency(receipt.feeRecord?.discountAmount)}</td>
-                    <td style={CLASSIC_TD_STYLE}>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</td>
-                    <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 700, color: 'var(--success-text)' }}>
-                      {formatCurrency(receipt.amountPaid)}
-                    </td>
-                    <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 700 }}>
-                      {formatCurrency(receipt.feeRecord?.balanceAmount)}
-                    </td>
-                  </tr>
+                  {items.map((item) => (
+                    <tr key={item.id}>
+                      <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 600 }}>
+                        <div>{item.feeRecord?.feeCategory}</div>
+                        {isMultiTerm && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', fontWeight: 400 }}>
+                            {item.receiptNumber}
+                          </div>
+                        )}
+                      </td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(item.feeRecord?.totalFeeAmount)}</td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(item.feeRecord?.discountAmount)}</td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(item.feeRecord?.finalFeeAmount)}</td>
+                      <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 700, color: 'var(--success-text)' }}>
+                        {formatCurrency(item.amountPaid)}
+                      </td>
+                      <td style={{ ...CLASSIC_TD_STYLE, fontWeight: 700 }}>
+                        {formatCurrency(item.feeRecord?.balanceAmount)}
+                      </td>
+                    </tr>
+                  ))}
+                  {isMultiTerm && (
+                    <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
+                      <td style={{ ...CLASSIC_TD_STYLE, color: 'var(--brand-primary)' }}>
+                        Total ({items.length} Terms)
+                      </td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(totalSum)}</td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(discountSum)}</td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(finalSum)}</td>
+                      <td style={{ ...CLASSIC_TD_STYLE, color: 'var(--success-text)' }}>
+                        {formatCurrency(paidNowSum)}
+                      </td>
+                      <td style={CLASSIC_TD_STYLE}>{formatCurrency(balanceSum)}</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -351,7 +402,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>Fee Status:</span>
-                {receipt.feeRecord?.paymentStatus && <PaymentStatusBadge status={receipt.feeRecord.paymentStatus} />}
+                {combinedStatus && <PaymentStatusBadge status={combinedStatus} />}
               </div>
               <div>Authorized School Billing Office • Signatory: __________________</div>
             </div>
@@ -391,10 +442,10 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   Fee Payment Receipt
                 </div>
                 <h2 style={{ margin: '2px 0 0', fontSize: '1.28rem', color: 'var(--brand-primary)' }}>
-                  {receipt.school?.name ?? 'School Fee Receipt'}
+                  {primary.school?.name ?? 'School Fee Receipt'}
                 </h2>
-                {receipt.school?.address && (
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{receipt.school.address}</div>
+                {primary.school?.address && (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>{primary.school.address}</div>
                 )}
               </div>
 
@@ -409,8 +460,8 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 }}
               >
                 <div style={{ fontSize: '0.72rem', opacity: 0.85, textTransform: 'uppercase' }}>Amount Received</div>
-                <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>{formatCurrency(receipt.amountPaid)}</div>
-                <div style={{ fontSize: '0.75rem', opacity: 0.9, marginTop: 2 }}>{receipt.receiptNumber}</div>
+                <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>{formatCurrency(paidNowSum)}</div>
+                <div style={{ fontSize: '0.75rem', opacity: 0.9, marginTop: 2 }}>{receiptHeadline}</div>
               </div>
             </div>
 
@@ -420,11 +471,11 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   BILLED TO STUDENT
                 </div>
                 <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--brand-primary)' }}>
-                  {receipt.feeRecord?.studentName}
+                  {primary.feeRecord?.studentName}
                 </div>
-                <div>Admission: {receipt.feeRecord?.admissionNo}</div>
+                <div>Admission: {primary.feeRecord?.admissionNo}</div>
                 <div>
-                  {receipt.feeRecord?.className} - {receipt.feeRecord?.sectionName} ({receipt.feeRecord?.academicYearName})
+                  {primary.feeRecord?.className} - {primary.feeRecord?.sectionName} ({primary.feeRecord?.academicYearName})
                 </div>
               </div>
 
@@ -432,9 +483,9 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 <div style={{ fontSize: '0.72rem', color: 'var(--brand-accent)', fontWeight: 700, marginBottom: 4 }}>
                   TRANSACTION SUMMARY
                 </div>
-                <div>Date &amp; Time: {receipt.paymentDate} • {receipt.paymentTime} IST</div>
+                <div>Date &amp; Time: {primary.paymentDate} • {primary.paymentTime} IST</div>
                 <div>Payment Mode: {methodLabel}</div>
-                <div>Ref No: {receipt.referenceNumber || 'Counter Receipt'}</div>
+                <div>Ref No: {primary.referenceNumber || 'Counter Receipt'}</div>
                 <div>Staff: {recordedByName}</div>
               </div>
             </div>
@@ -443,38 +494,69 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               style={{
                 borderRadius: 8,
                 background: 'var(--bg-muted)',
-                padding: '12px 16px',
-                display: 'flex',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 12,
-                fontSize: '0.86rem',
+                padding: '12px 14px',
+                fontSize: '0.85rem',
                 marginBottom: 12,
               }}
             >
-              <div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Fee Structure</div>
-                <strong>{receipt.feeRecord?.feeCategory}</strong>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                  gap: 8,
+                  fontSize: '0.74rem',
+                  color: 'var(--text-muted)',
+                  fontWeight: 700,
+                  paddingBottom: 6,
+                  borderBottom: '1px solid var(--border-color)',
+                }}
+              >
+                <span>Fee Structure</span>
+                <span>Final Fee</span>
+                <span>Paid Now</span>
+                <span>Balance</span>
               </div>
-              <div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Final Fee</div>
-                <strong>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Total Paid</div>
-                <strong style={{ color: 'var(--success-text)' }}>{formatCurrency(receipt.feeRecord?.amountPaid)}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Remaining Balance</div>
-                <strong>{formatCurrency(receipt.feeRecord?.balanceAmount)}</strong>
-              </div>
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                    gap: 8,
+                    padding: '7px 0',
+                    borderBottom: '1px solid rgba(203, 213, 225, 0.5)',
+                  }}
+                >
+                  <strong>{item.feeRecord?.feeCategory}</strong>
+                  <span>{formatCurrency(item.feeRecord?.finalFeeAmount)}</span>
+                  <strong style={{ color: 'var(--success-text)' }}>{formatCurrency(item.amountPaid)}</strong>
+                  <span>{formatCurrency(item.feeRecord?.balanceAmount)}</span>
+                </div>
+              ))}
+              {isMultiTerm && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                    gap: 8,
+                    paddingTop: 8,
+                    fontWeight: 700,
+                    color: 'var(--brand-primary)',
+                  }}
+                >
+                  <span>Total ({items.length} Terms)</span>
+                  <span>{formatCurrency(finalSum)}</span>
+                  <span style={{ color: 'var(--success-text)' }}>{formatCurrency(paidNowSum)}</span>
+                  <span>{formatCurrency(balanceSum)}</span>
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                Status: {receipt.feeRecord?.paymentStatus && <PaymentStatusBadge status={receipt.feeRecord.paymentStatus} />}
+                Status: {combinedStatus && <PaymentStatusBadge status={combinedStatus} />}
               </div>
-              <span>{receipt.remarks ? `Note: ${receipt.remarks}` : contactLine || 'School Billing Desk'}</span>
+              <span>{primary.remarks ? `Note: ${primary.remarks}` : contactLine || 'School Billing Desk'}</span>
             </div>
           </div>
         )}
@@ -496,9 +578,9 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
             >
               <div style={{ textAlign: 'center', borderBottom: '1px dashed #64748b', paddingBottom: 10, marginBottom: 10 }}>
                 <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
-                  {receipt.school?.name ?? 'SCHOOL FEE RECEIPT'}
+                  {primary.school?.name ?? 'SCHOOL FEE RECEIPT'}
                 </div>
-                {receipt.school?.address && <div style={{ fontSize: '0.72rem' }}>{receipt.school.address}</div>}
+                {primary.school?.address && <div style={{ fontSize: '0.72rem' }}>{primary.school.address}</div>}
                 {contactLine && <div style={{ fontSize: '0.72rem' }}>{contactLine}</div>}
                 <div style={{ marginTop: 4, fontWeight: 700 }}>--- FEE RECEIPT ---</div>
               </div>
@@ -506,35 +588,41 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
               <div style={{ marginBottom: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Receipt No:</span>
-                  <strong>{receipt.receiptNumber}</strong>
+                  <strong>{receiptHeadline}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Date (IST):</span>
-                  <span>{receipt.paymentDate}</span>
+                  <span>{primary.paymentDate}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Time (IST):</span>
-                  <span>{receipt.paymentTime}</span>
+                  <span>{primary.paymentTime}</span>
                 </div>
               </div>
 
               <div style={{ borderTop: '1px dashed #94a3b8', borderBottom: '1px dashed #94a3b8', padding: '8px 0', marginBottom: 8 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Student:</span>
-                  <strong>{receipt.feeRecord?.studentName}</strong>
+                  <strong>{primary.feeRecord?.studentName}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Adm No:</span>
-                  <span>{receipt.feeRecord?.admissionNo}</span>
+                  <span>{primary.feeRecord?.admissionNo}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Class:</span>
-                  <span>{receipt.feeRecord?.className} - {receipt.feeRecord?.sectionName}</span>
+                  <span>{primary.feeRecord?.className} - {primary.feeRecord?.sectionName}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Category:</span>
-                  <span>{receipt.feeRecord?.feeCategory}</span>
-                </div>
+              </div>
+
+              <div style={{ borderBottom: '1px dashed #94a3b8', paddingBottom: 8, marginBottom: 8 }}>
+                <div style={{ fontWeight: 700, marginBottom: 4 }}>TERMS PAID:</div>
+                {items.map((item) => (
+                  <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{item.feeRecord?.feeCategory}</span>
+                    <strong>{formatCurrency(item.amountPaid)}</strong>
+                  </div>
+                ))}
               </div>
 
               <div style={{ marginBottom: 8 }}>
@@ -542,23 +630,23 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   <span>Mode:</span>
                   <span>{methodLabel}</span>
                 </div>
-                {receipt.referenceNumber && (
+                {primary.referenceNumber && (
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span>Ref No:</span>
-                    <span>{receipt.referenceNumber}</span>
+                    <span>{primary.referenceNumber}</span>
                   </div>
                 )}
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span>Final Fee:</span>
-                  <span>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</span>
+                  <span>{formatCurrency(finalSum)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.94rem', fontWeight: 700, marginTop: 4 }}>
                   <span>PAID NOW:</span>
-                  <span>{formatCurrency(receipt.amountPaid)}</span>
+                  <span>{formatCurrency(paidNowSum)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
                   <span>BALANCE DUE:</span>
-                  <span>{formatCurrency(receipt.feeRecord?.balanceAmount)}</span>
+                  <span>{formatCurrency(balanceSum)}</span>
                 </div>
               </div>
 
@@ -595,7 +683,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
             >
               <div>
                 <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
-                  {receipt.school?.name ?? 'School Fee Voucher'}
+                  {primary.school?.name ?? 'School Fee Voucher'}
                 </div>
                 {contactLine && <div style={{ fontSize: '0.74rem', opacity: 0.85 }}>{contactLine}</div>}
               </div>
@@ -603,7 +691,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 <div style={{ fontSize: '0.7rem', letterSpacing: '0.07em', textTransform: 'uppercase', opacity: 0.85 }}>
                   Payment Voucher
                 </div>
-                <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{receipt.receiptNumber}</div>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>{receiptHeadline}</div>
               </div>
             </div>
 
@@ -613,16 +701,16 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   STUDENT PARTICULARS
                 </div>
                 <div>
-                  <strong>Name:</strong> {receipt.feeRecord?.studentName}
+                  <strong>Name:</strong> {primary.feeRecord?.studentName}
                 </div>
                 <div>
-                  <strong>Admission No:</strong> {receipt.feeRecord?.admissionNo}
+                  <strong>Admission No:</strong> {primary.feeRecord?.admissionNo}
                 </div>
                 <div>
-                  <strong>Class / Section:</strong> {receipt.feeRecord?.className} - {receipt.feeRecord?.sectionName}
+                  <strong>Class / Section:</strong> {primary.feeRecord?.className} - {primary.feeRecord?.sectionName}
                 </div>
                 <div>
-                  <strong>Academic Year:</strong> {receipt.feeRecord?.academicYearName}
+                  <strong>Academic Year:</strong> {primary.feeRecord?.academicYearName}
                 </div>
               </div>
 
@@ -631,13 +719,13 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                   PAYMENT PARTICULARS
                 </div>
                 <div>
-                  <strong>Date / Time (IST):</strong> {receipt.paymentDate} {receipt.paymentTime}
+                  <strong>Date / Time (IST):</strong> {primary.paymentDate} {primary.paymentTime}
                 </div>
                 <div>
                   <strong>Payment Mode:</strong> {methodLabel}
                 </div>
                 <div>
-                  <strong>Reference No:</strong> {receipt.referenceNumber || 'N/A'}
+                  <strong>Reference No:</strong> {primary.referenceNumber || 'N/A'}
                 </div>
                 <div>
                   <strong>Collected By:</strong> {recordedByName}
@@ -651,30 +739,62 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
                 border: '1px solid var(--border-color)',
                 borderRadius: 6,
                 background: 'var(--bg-muted)',
-                padding: '12px 14px',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                gap: 10,
+                padding: '10px 14px',
                 fontSize: '0.84rem',
                 marginBottom: 14,
               }}
             >
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Fee Head</div>
-                <strong>{receipt.feeRecord?.feeCategory}</strong>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                  gap: 10,
+                  fontSize: '0.72rem',
+                  color: 'var(--text-muted)',
+                  fontWeight: 700,
+                  paddingBottom: 6,
+                  borderBottom: '1px solid var(--border-color)',
+                }}
+              >
+                <span>Fee Head</span>
+                <span>Final Fee</span>
+                <span>Amount Paid</span>
+                <span>Balance Due</span>
               </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Final Fee</div>
-                <strong>{formatCurrency(receipt.feeRecord?.finalFeeAmount)}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Amount Paid</div>
-                <strong style={{ color: 'var(--success-text)' }}>{formatCurrency(receipt.amountPaid)}</strong>
-              </div>
-              <div>
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Balance Due</div>
-                <strong>{formatCurrency(receipt.feeRecord?.balanceAmount)}</strong>
-              </div>
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                    gap: 10,
+                    padding: '7px 0',
+                    borderBottom: '1px solid rgba(203, 213, 225, 0.5)',
+                  }}
+                >
+                  <strong>{item.feeRecord?.feeCategory}</strong>
+                  <span>{formatCurrency(item.feeRecord?.finalFeeAmount)}</span>
+                  <strong style={{ color: 'var(--success-text)' }}>{formatCurrency(item.amountPaid)}</strong>
+                  <span>{formatCurrency(item.feeRecord?.balanceAmount)}</span>
+                </div>
+              ))}
+              {isMultiTerm && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '2fr 1fr 1fr 1fr',
+                    gap: 10,
+                    paddingTop: 8,
+                    fontWeight: 700,
+                    color: 'var(--brand-primary)',
+                  }}
+                >
+                  <span>Total ({items.length} Terms)</span>
+                  <span>{formatCurrency(finalSum)}</span>
+                  <span style={{ color: 'var(--success-text)' }}>{formatCurrency(paidNowSum)}</span>
+                  <span>{formatCurrency(balanceSum)}</span>
+                </div>
+              )}
             </div>
 
             <div
@@ -692,7 +812,7 @@ export const FeeReceipt: React.FC<FeeReceiptProps> = ({
             >
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <span>Status:</span>
-                {receipt.feeRecord?.paymentStatus && <PaymentStatusBadge status={receipt.feeRecord.paymentStatus} />}
+                {combinedStatus && <PaymentStatusBadge status={combinedStatus} />}
               </div>
               <div>Receiver&apos;s / Cashier&apos;s Signature: __________________</div>
             </div>

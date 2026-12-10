@@ -69,7 +69,7 @@ export const StudentFeeDetails: React.FC = () => {
   const [selectedFeeRecordIds, setSelectedFeeRecordIds] = useState<string[]>([]);
   const [paidTermsSummary, setPaidTermsSummary] = useState<Array<{ term: string; amountPaid: number; receiptId: string; receiptNumber: string }> | null>(null);
   const [editingPayment, setEditingPayment] = useState<PaymentRecordItem | null>(null);
-  const [receipt, setReceipt] = useState<FeeReceiptData | null>(null);
+  const [receiptItems, setReceiptItems] = useState<FeeReceiptData[]>([]);
   const [auditModalData, setAuditModalData] = useState<{
     receiptNumber: string;
     auditRecords: PaymentAuditRecordItem[];
@@ -197,7 +197,7 @@ export const StudentFeeDetails: React.FC = () => {
     ]);
     await loadStudentDetails(selectedStudentId);
     const fullReceipt = await billingApi.getReceipt(res.payment.id);
-    setReceipt(fullReceipt);
+    setReceiptItems([fullReceipt]);
   };
 
   const handleRecordBatchPayments = async (
@@ -227,8 +227,8 @@ export const StudentFeeDetails: React.FC = () => {
     setPaidTermsSummary(paidResults);
     await loadStudentDetails(selectedStudentId);
     if (paidResults.length > 0) {
-      const firstReceipt = await billingApi.getReceipt(paidResults[0].receiptId);
-      setReceipt(firstReceipt);
+      const allReceipts = await Promise.all(paidResults.map((p) => billingApi.getReceipt(p.receiptId)));
+      setReceiptItems(allReceipts);
     }
   };
 
@@ -242,7 +242,7 @@ export const StudentFeeDetails: React.FC = () => {
   const handleViewReceipt = async (payment: PaymentRecordItem) => {
     try {
       const fullReceipt = await billingApi.getReceipt(payment.id);
-      setReceipt(fullReceipt);
+      setReceiptItems([fullReceipt]);
     } catch (err) {
       showToast('error', getApiErrorMessage(err));
     }
@@ -536,9 +536,28 @@ export const StudentFeeDetails: React.FC = () => {
                         </Badge>
                       ))}
                     </div>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setPaidTermsSummary(null)}>
-                      Dismiss
-                    </Button>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          try {
+                            const allReceipts = await Promise.all(
+                              paidTermsSummary.map((item) => billingApi.getReceipt(item.receiptId)),
+                            );
+                            setReceiptItems(allReceipts);
+                          } catch (err) {
+                            showToast('error', getApiErrorMessage(err));
+                          }
+                        }}
+                      >
+                        Print Bill Receipt
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setPaidTermsSummary(null)}>
+                        Dismiss
+                      </Button>
+                    </div>
                   </div>
                 )}
 
@@ -655,12 +674,24 @@ export const StudentFeeDetails: React.FC = () => {
       </Modal>
 
       <Modal
-        open={Boolean(receipt)}
-        title={receipt ? `Fee Receipt — ${receipt.receiptNumber}` : 'Fee Receipt'}
-        onClose={() => setReceipt(null)}
+        open={receiptItems.length > 0}
+        title={
+          receiptItems.length > 1
+            ? `Fee Receipt — ${receiptItems[0].receiptNumber} (${receiptItems.length} Terms)`
+            : receiptItems[0]
+              ? `Fee Receipt — ${receiptItems[0].receiptNumber}`
+              : 'Fee Receipt'
+        }
+        onClose={() => setReceiptItems([])}
         maxWidth={720}
       >
-        {receipt && <FeeReceipt receipt={receipt} onClose={() => setReceipt(null)} />}
+        {receiptItems.length > 0 && (
+          <FeeReceipt
+            receipt={receiptItems[0]}
+            receipts={receiptItems}
+            onClose={() => setReceiptItems([])}
+          />
+        )}
       </Modal>
 
       <Modal
