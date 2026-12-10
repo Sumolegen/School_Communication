@@ -6,7 +6,7 @@ export class UpdatePaymentDto {
   @ApiPropertyOptional({ example: 4500 })
   @IsOptional()
   @IsNumber()
-  @Min(0.01)
+  @Min(0, { message: 'Updated amount paid cannot be negative.' })
   amountPaid?: number;
 
   @ApiPropertyOptional({ enum: BillingPaymentMethodValue })

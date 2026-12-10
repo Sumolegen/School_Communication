@@ -279,7 +279,10 @@ export class BillingService {
       CHEQUE: { amount: 0, count: 0 },
     };
 
+    let activePaymentCount = 0;
     for (const p of payments) {
+      if (p.amountPaid <= 0) continue;
+      activePaymentCount += 1;
       if (todayRange.start && todayRange.end && p.paidAt >= todayRange.start && p.paidAt <= todayRange.end) {
         todayCollected += p.amountPaid;
       }
@@ -322,7 +325,7 @@ export class BillingService {
       collectionRatePercent,
       todayCollected: roundMoney(todayCollected),
       monthCollected: roundMoney(monthCollected),
-      paymentCount: payments.length,
+      paymentCount: activePaymentCount,
       statusCounts,
       methodBreakdown,
       classBreakdown,
@@ -822,6 +825,9 @@ export class BillingService {
               sectionName: true,
               feeCategory: true,
               academicYearName: true,
+              finalFeeAmount: true,
+              amountPaid: true,
+              balanceAmount: true,
             },
           },
           recordedBy: { select: { id: true, fullName: true } },
@@ -909,6 +915,10 @@ export class BillingService {
       );
     }
 
+    if (!Number.isFinite(dto.totalFeeAmount) || roundMoney(dto.totalFeeAmount) <= 0) {
+      throw new BadRequestException('Total fee amount must be greater than zero.');
+    }
+
     const metrics = computeFeeMetrics(dto.totalFeeAmount, dto.discountAmount ?? 0, 0);
 
     const created = await this.prisma.feeRecord.create({
@@ -959,6 +969,10 @@ export class BillingService {
     if (!existing) throw new NotFoundException('Fee record not found.');
 
     await assertStudentAccess(this.prisma, user, existing.studentId, { allowInactiveForStaff: true });
+
+    if (dto.totalFeeAmount !== undefined && (!Number.isFinite(dto.totalFeeAmount) || roundMoney(dto.totalFeeAmount) <= 0)) {
+      throw new BadRequestException('Total fee amount must be greater than zero.');
+    }
 
     const nextTotal = dto.totalFeeAmount ?? existing.totalFeeAmount;
     const nextDiscount = dto.discountAmount ?? existing.discountAmount;
@@ -1186,7 +1200,10 @@ export class BillingService {
     const timelineMap = new Map<string, { dateLabel: string; amount: number; count: number }>();
     const classPaymentsMap = new Map<string, number>();
 
+    let activePaymentCount = 0;
     for (const p of payments) {
+      if (p.amountPaid <= 0) continue;
+      activePaymentCount += 1;
       totalCollected += p.amountPaid;
       if (p.paymentMethod === 'CASH') cashTotal += p.amountPaid;
       else if (p.paymentMethod === 'UPI') upiTotal += p.amountPaid;
@@ -1261,7 +1278,7 @@ export class BillingService {
       periodLabel,
       summary: {
         totalCollected: roundMoney(totalCollected),
-        paymentCount: payments.length,
+        paymentCount: activePaymentCount,
         totalExpected: roundMoney(totalExpected),
         totalBalance: roundMoney(totalBalance),
         cashTotal: roundMoney(cashTotal),

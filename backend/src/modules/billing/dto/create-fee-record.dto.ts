@@ -34,7 +34,7 @@ export class CreateFeeRecordDto {
 
   @ApiProperty({ example: 15000 })
   @IsNumber()
-  @Min(0)
+  @Min(0.01, { message: 'Total fee amount must be greater than zero.' })
   totalFeeAmount!: number;
 
   @ApiPropertyOptional({ example: 1000, default: 0 })

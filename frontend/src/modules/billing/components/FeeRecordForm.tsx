@@ -12,6 +12,9 @@ import {
   computeFinalFeePreview,
   FEE_STRUCTURE_TERMS,
   formatCurrency,
+  isValidDecimalInput,
+  parseStrictAmount,
+  roundMoney,
 } from '../utils/billing.utils';
 
 interface FeeRecordFormProps {
@@ -73,8 +76,13 @@ export const FeeRecordForm: React.FC<FeeRecordFormProps> = ({
   }, [feeStructures, existingRecord?.classId, selectedStudent, academicYearId]);
 
   const resolvedCategory = feeCategory.trim();
-  const totalNum = Number(totalFeeAmount || 0);
-  const finalPreview = computeFinalFeePreview(totalNum, 0);
+  const parsedTotal = parseStrictAmount(totalFeeAmount);
+  const hasValidPositiveTotal = parsedTotal !== null && parsedTotal > 0;
+  const finalPreview = hasValidPositiveTotal ? computeFinalFeePreview(parsedTotal, 0) : 0;
+  const projectedBalance =
+    isEditing && existingRecord && hasValidPositiveTotal
+      ? roundMoney(finalPreview - Number(existingRecord.amountPaid ?? 0))
+      : null;
 
   const handleStructureChange = (structId: string) => {
     setFeeStructureId(structId);
@@ -100,8 +108,8 @@ export const FeeRecordForm: React.FC<FeeRecordFormProps> = ({
       setError('Please specify a fee category.');
       return;
     }
-    if (!Number.isFinite(totalNum) || totalNum < 0) {
-      setError('Total fee amount must be zero or positive.');
+    if (parsedTotal === null || parsedTotal <= 0) {
+      setError('Please enter a valid Total Fee Amount greater than ₹0.');
       return;
     }
 
@@ -110,7 +118,7 @@ export const FeeRecordForm: React.FC<FeeRecordFormProps> = ({
       if (isEditing && existingRecord && onSubmitUpdate) {
         await onSubmitUpdate(existingRecord.id, {
           feeCategory: resolvedCategory,
-          totalFeeAmount: totalNum,
+          totalFeeAmount: parsedTotal,
           discountAmount: 0,
           dueDate: dueDate || null,
         });
@@ -120,7 +128,7 @@ export const FeeRecordForm: React.FC<FeeRecordFormProps> = ({
           feeStructureId: feeStructureId || undefined,
           academicYearId: academicYearId || undefined,
           feeCategory: resolvedCategory,
-          totalFeeAmount: totalNum,
+          totalFeeAmount: parsedTotal,
           discountAmount: 0,
           dueDate: dueDate || undefined,
         });
@@ -230,12 +238,15 @@ export const FeeRecordForm: React.FC<FeeRecordFormProps> = ({
 
       <FormField label="Total Fee Amount (INR)" required>
         <input
-          type="number"
-          min="0"
-          step="0.01"
+          type="text"
+          inputMode="decimal"
           className="input"
           value={totalFeeAmount}
-          onChange={(e) => setTotalFeeAmount(e.target.value)}
+          onChange={(e) => {
+            if (isValidDecimalInput(e.target.value)) {
+              setTotalFeeAmount(e.target.value);
+            }
+          }}
           placeholder="e.g. 15000"
           required
         />
@@ -251,11 +262,37 @@ export const FeeRecordForm: React.FC<FeeRecordFormProps> = ({
           fontSize: '0.9rem',
           marginBottom: 14,
           display: 'flex',
-          justifyContent: 'space-between',
+          flexDirection: 'column',
+          gap: 6,
         }}
       >
-        <span>Calculated Final Fee Amount</span>
-        <span>{formatCurrency(finalPreview)}</span>
+        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <span>Calculated Final Fee Amount</span>
+          <span>{hasValidPositiveTotal ? formatCurrency(finalPreview) : '—'}</span>
+        </div>
+        {projectedBalance !== null && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: '0.84rem',
+              paddingTop: 6,
+              borderTop: '1px solid rgba(15, 41, 74, 0.12)',
+              color:
+                projectedBalance < 0
+                  ? 'var(--danger-text)'
+                  : projectedBalance === 0
+                    ? 'var(--success-text)'
+                    : 'var(--warning-text)',
+            }}
+          >
+            <span>Calculated Balance After Paid ({formatCurrency(existingRecord?.amountPaid)})</span>
+            <span>
+              {formatCurrency(projectedBalance)}
+              {projectedBalance < 0 ? ' (Overpaid)' : projectedBalance === 0 ? ' (PAID)' : ''}
+            </span>
+          </div>
+        )}
       </div>
 
       {error && (

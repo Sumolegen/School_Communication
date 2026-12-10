@@ -405,5 +405,129 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
         ForbiddenException,
       );
     });
+
+    it('rejects zero/negative totalFeeAmount on updateFeeRecord and recalculates balance when updated', async () => {
+      const existingFee = {
+        id: 'fee-1',
+        schoolId,
+        studentId: 'stu-lkg-1',
+        studentName: 'Niharika Prakash',
+        classId: 'cls-lkg',
+        sectionId: 'sec-lkg-a',
+        feeCategory: 'Term - I',
+        totalFeeAmount: 0,
+        discountAmount: 0,
+        finalFeeAmount: 0,
+        amountPaid: 20000,
+        balanceAmount: -20000,
+        paymentStatus: BillingPaymentStatusValue.OVERPAID,
+      };
+      const mockPrisma = {
+        feeRecord: {
+          findFirst: jest.fn().mockResolvedValue(existingFee),
+          update: jest.fn().mockImplementation(async ({ data }) => ({ ...existingFee, ...data })),
+        },
+        studentProfile: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'stu-lkg-1',
+            schoolId,
+            sectionId: 'sec-lkg-a',
+            academicYearId: 'ay-1',
+            fullName: 'Niharika Prakash',
+            userId: null,
+            isActive: true,
+            section: { classId: 'cls-lkg', schoolClass: { name: 'LKG', displayOrder: 1, isActive: true } },
+          }),
+        },
+      } as unknown as PrismaService;
+      const auditLogs = { log: jest.fn().mockResolvedValue(undefined) } as unknown as AuditLogsService;
+      const billingService = new BillingService(mockPrisma, auditLogs);
+
+      await expect(billingService.updateFeeRecord('fee-1', { totalFeeAmount: 0 }, principal)).rejects.toThrow(
+        BadRequestException,
+      );
+
+      const updated = await billingService.updateFeeRecord('fee-1', { totalFeeAmount: 20000 }, principal);
+      expect(updated.finalFeeAmount).toBe(20000);
+      expect(updated.balanceAmount).toBe(0);
+      expect(updated.paymentStatus).toBe(BillingPaymentStatusValue.PAID);
+    });
+
+    it('supports full payment reversal (amountPaid = 0) with audit trail and status reset to PENDING', async () => {
+      const existingPayment = {
+        id: 'pay-rev',
+        schoolId,
+        studentId: 'stu-lkg-1',
+        feeRecordId: 'fee-1',
+        receiptNumber: 'RCP-20261210-REV001',
+        amountPaid: 20000,
+        paymentMethod: BillingPaymentMethodValue.CASH,
+        referenceNumber: null,
+        remarks: 'Initial payment',
+        paidAt: new Date('2026-12-10T05:00:00.000Z'),
+        paymentDate: '10-12-2026',
+        paymentTime: '10:30:00 AM',
+        recordedById: principal.userId,
+        feeRecord: {
+          id: 'fee-1',
+          schoolId,
+          classId: 'cls-lkg',
+          sectionId: 'sec-lkg-a',
+          totalFeeAmount: 20000,
+          discountAmount: 0,
+          finalFeeAmount: 20000,
+          amountPaid: 20000,
+          balanceAmount: 0,
+          paymentStatus: BillingPaymentStatusValue.PAID,
+        },
+      };
+
+      let createdAudit: any = null;
+      const mockPrisma = {
+        paymentRecord: {
+          findFirst: jest.fn().mockResolvedValue(existingPayment),
+          update: jest.fn().mockImplementation(async ({ data }) => ({ ...existingPayment, ...data })),
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amountPaid: 0 } }),
+        },
+        paymentAuditRecord: {
+          create: jest.fn().mockImplementation(async ({ data }) => {
+            createdAudit = data;
+            return { id: 'audit-rev', ...data };
+          }),
+        },
+        feeRecord: {
+          update: jest.fn().mockImplementation(async ({ data }) => ({ ...existingPayment.feeRecord, ...data })),
+        },
+        studentProfile: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'stu-lkg-1',
+            schoolId,
+            sectionId: 'sec-lkg-a',
+            academicYearId: 'ay-1',
+            fullName: 'Niharika Prakash',
+            userId: null,
+            isActive: true,
+            section: { classId: 'cls-lkg', schoolClass: { name: 'LKG', displayOrder: 1, isActive: true } },
+          }),
+        },
+        $transaction: jest.fn(async (cb) => cb(mockPrisma)),
+      } as unknown as PrismaService;
+
+      const auditLogs = { log: jest.fn().mockResolvedValue(undefined) } as unknown as AuditLogsService;
+      const historyService = new PaymentHistoryService(mockPrisma, auditLogs);
+
+      const res = await historyService.updatePayment(
+        'pay-rev',
+        { amountPaid: 0, reason: 'Payment reversed due to wrong entry' },
+        principal,
+      );
+
+      expect(res.payment.amountPaid).toBe(0);
+      expect(createdAudit.previousAmount).toBe(20000);
+      expect(createdAudit.updatedAmount).toBe(0);
+      expect(res.feeRecord.amountPaid).toBe(0);
+      expect(res.feeRecord.balanceAmount).toBe(20000);
+      expect(res.feeRecord.paymentStatus).toBe(BillingPaymentStatusValue.PENDING);
+    });
   });
 });

@@ -21,7 +21,7 @@ export class UpdateFeeRecordDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsNumber()
-  @Min(0)
+  @Min(0.01, { message: 'Total fee amount must be greater than zero.' })
   totalFeeAmount?: number;
 
   @ApiPropertyOptional()

@@ -9,7 +9,12 @@ import {
   RecordPaymentPayload,
   UpdatePaymentPayload,
 } from '../types/billing.types';
-import { formatCurrency } from '../utils/billing.utils';
+import {
+  formatCurrency,
+  isValidDecimalInput,
+  parseStrictAmount,
+  roundMoney,
+} from '../utils/billing.utils';
 import { PaymentDateTime } from './PaymentDateTime';
 
 interface PaymentRecordFormProps {
@@ -58,19 +63,40 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const amountNum = Number(amountPaid || 0);
+  const parsedAmount = parseStrictAmount(amountPaid);
+  const hasValidAmount = parsedAmount !== null;
+  const amountNum = parsedAmount ?? 0;
   const remainingAfterPayment =
-    !isEditing && !isBatchMulti && activeSingleRecord
-      ? activeSingleRecord.balanceAmount - (Number.isFinite(amountNum) ? amountNum : 0)
+    !isEditing && !isBatchMulti && activeSingleRecord && hasValidAmount && amountNum > 0
+      ? roundMoney(activeSingleRecord.balanceAmount - amountNum)
+      : null;
+
+  const editDelta =
+    isEditing && existingPayment && hasValidAmount
+      ? roundMoney(amountNum - existingPayment.amountPaid)
+      : null;
+  const projectedFeeBalanceOnEdit =
+    isEditing && existingPayment?.feeRecord?.balanceAmount !== undefined && hasValidAmount
+      ? roundMoney(existingPayment.feeRecord.balanceAmount + existingPayment.amountPaid - amountNum)
       : null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!isBatchMulti && (!Number.isFinite(amountNum) || amountNum <= 0)) {
-      setError('Payment amount must be greater than zero.');
-      return;
+    if (!isBatchMulti) {
+      if (!hasValidAmount) {
+        setError('Please enter a valid numeric amount.');
+        return;
+      }
+      if (!isEditing && amountNum <= 0) {
+        setError('Payment amount must be greater than zero.');
+        return;
+      }
+      if (isEditing && amountNum < 0) {
+        setError('Updated payment amount cannot be negative.');
+        return;
+      }
     }
 
     if (isEditing && reason.trim().length < 3) {
@@ -211,18 +237,37 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
       )}
 
       {!isBatchMulti && (
-        <FormField label="Amount Paid (INR)" required>
+        <FormField label={isEditing ? 'Amount Paid (INR) — Enter 0 to Reverse Payment' : 'Amount Paid (INR)'} required>
           <div style={{ display: 'flex', gap: 8 }}>
             <input
-              type="number"
-              min="0.01"
-              step="0.01"
+              type="text"
+              inputMode="decimal"
               className="input"
               value={amountPaid}
-              onChange={(e) => setAmountPaid(e.target.value)}
-              placeholder="Enter amount received"
+              onChange={(e) => {
+                if (isValidDecimalInput(e.target.value)) {
+                  setAmountPaid(e.target.value);
+                }
+              }}
+              placeholder={isEditing ? 'Enter corrected amount or 0 to reverse' : 'Enter amount received'}
               required
             />
+            {isEditing && existingPayment && existingPayment.amountPaid > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setAmountPaid('0');
+                  if (!reason.trim()) {
+                    setReason('Payment reversed');
+                  }
+                }}
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                Reverse Full (₹0)
+              </Button>
+            )}
             {!isEditing && activeSingleRecord && activeSingleRecord.balanceAmount > 0 && (
               <Button
                 type="button"
@@ -236,6 +281,38 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
             )}
           </div>
         </FormField>
+      )}
+
+      {isEditing && existingPayment && hasValidAmount && (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            background: amountNum === 0 ? 'var(--danger-bg)' : 'var(--bg-muted)',
+            color: amountNum === 0 ? 'var(--danger-text)' : 'var(--text-secondary)',
+            fontSize: '0.82rem',
+            marginBottom: 14,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          <div style={{ fontWeight: 700 }}>
+            {amountNum === 0
+              ? `Full Reversal: ${formatCurrency(existingPayment.amountPaid)} -> ₹0`
+              : editDelta !== null && editDelta < 0
+                ? `Partial Reversal: reducing payment by ${formatCurrency(Math.abs(editDelta))}`
+                : editDelta !== null && editDelta > 0
+                  ? `Increasing payment by ${formatCurrency(editDelta)}`
+                  : 'Payment amount unchanged'}
+          </div>
+          {projectedFeeBalanceOnEdit !== null && (
+            <div>
+              Calculated Fee Balance After Update:{' '}
+              <strong>{formatCurrency(projectedFeeBalanceOnEdit)}</strong>
+            </div>
+          )}
+        </div>
       )}
 
       {remainingAfterPayment !== null && amountNum > 0 && (
@@ -349,7 +426,13 @@ export const PaymentRecordForm: React.FC<PaymentRecordFormProps> = ({
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={submitting}>
-          {submitting ? 'Recording...' : isEditing ? 'Save Adjustment & Audit Log' : 'Record Payment'}
+          {submitting
+            ? 'Saving...'
+            : isEditing
+              ? hasValidAmount && amountNum === 0
+                ? 'Reverse Payment & Log Audit'
+                : 'Save Adjustment & Audit Log'
+              : 'Record Payment'}
         </Button>
       </div>
     </form>

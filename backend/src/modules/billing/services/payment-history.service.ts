@@ -298,8 +298,8 @@ export class PaymentHistoryService {
     await assertStudentAccess(this.prisma, user, existing.studentId, { allowInactiveForStaff: true });
 
     const updatedAmount = dto.amountPaid !== undefined ? roundMoney(dto.amountPaid) : existing.amountPaid;
-    if (!Number.isFinite(updatedAmount) || updatedAmount <= 0) {
-      throw new BadRequestException('Updated amount paid must be greater than zero.');
+    if (!Number.isFinite(updatedAmount) || updatedAmount < 0) {
+      throw new BadRequestException('Updated amount paid cannot be negative.');
     }
 
     const updatedMethod = (dto.paymentMethod ?? existing.paymentMethod) as PaymentMethod;
@@ -384,7 +384,7 @@ export class PaymentHistoryService {
       entityId: existing.id,
       classId: existing.feeRecord.classId,
       sectionId: existing.feeRecord.sectionId,
-      description: `Modified payment ${existing.receiptNumber} (${existing.amountPaid} -> ${updatedAmount}, ${existing.paymentMethod} -> ${updatedMethod}). Reason: ${reason}`,
+      description: `${updatedAmount === 0 ? 'Reversed' : 'Modified'} payment ${existing.receiptNumber} (${existing.amountPaid} -> ${updatedAmount}, ${existing.paymentMethod} -> ${updatedMethod}). Reason: ${reason}`,
       metadata: {
         paymentId: existing.id,
         previousAmount: existing.amountPaid,

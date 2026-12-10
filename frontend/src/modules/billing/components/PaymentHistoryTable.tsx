@@ -86,9 +86,15 @@ export const PaymentHistoryTable: React.FC<PaymentHistoryTableProps> = ({
     {
       key: 'amount',
       header: 'Amount Paid',
-      render: (p) => (
-        <span style={{ fontWeight: 700, color: 'var(--success-text)' }}>{formatCurrency(p.amountPaid)}</span>
-      ),
+      render: (p) =>
+        p.amountPaid === 0 ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontWeight: 700, color: 'var(--danger-text)' }}>{formatCurrency(0)}</span>
+            <Badge variant="danger">Reversed</Badge>
+          </div>
+        ) : (
+          <span style={{ fontWeight: 700, color: 'var(--success-text)' }}>{formatCurrency(p.amountPaid)}</span>
+        ),
     },
     {
       key: 'method',

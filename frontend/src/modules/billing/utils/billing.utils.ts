@@ -90,6 +90,23 @@ export function roundMoney(value: number): number {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
+/**
+ * Accepts only valid numeric digits with up to 2 decimal places (blocks e, +, -, letters).
+ */
+export function isValidDecimalInput(raw: string): boolean {
+  return /^\d*(\.\d{0,2})?$/.test(raw);
+}
+
+/**
+ * Parses a strictly valid non-negative decimal amount string; returns null if blank or malformed.
+ */
+export function parseStrictAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? roundMoney(num) : null;
+}
+
 export function computeFinalFeePreview(totalFeeAmount: number, discountAmount: number): number {
   const total = Number.isFinite(totalFeeAmount) ? Math.max(0, totalFeeAmount) : 0;
   const discount = Number.isFinite(discountAmount) ? Math.max(0, Math.min(total, discountAmount)) : 0;
