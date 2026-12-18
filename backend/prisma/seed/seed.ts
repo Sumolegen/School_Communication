@@ -755,22 +755,53 @@ async function main() {
   const sectionLkgA = await getOrCreateSection('LKG', 'A', poojaStaff.id);
   const sectionUkgA = await getOrCreateSection('UKG', 'A', merandaStaff.id);
   const section1A = await getOrCreateSection('Class 1', 'A', priyaStaff.id);
-  const section2A = await getOrCreateSection('Class 2', 'A', priyaStaff.id);
+  const section2A = await getOrCreateSection('Class 2', 'A');
   const section3B = await getOrCreateSection('Class 3', 'B', anuStaff.id);
-  const section4A = await getOrCreateSection('Class 4', 'A', anuStaff.id);
+  const section4A = await getOrCreateSection('Class 4', 'A');
   const section5A = await getOrCreateSection('Class 5', 'A', anithaStaff.id);
-  const section6A = await getOrCreateSection('Class 6', 'A', anuStaff.id);
-  const section7A = await getOrCreateSection('Class 7', 'A', priyaStaff.id);
-  const section8A = await getOrCreateSection('Class 8', 'A', revathiStaff.id);
+  const section6A = await getOrCreateSection('Class 6', 'A');
+  const section7A = await getOrCreateSection('Class 7', 'A');
+  const section8A = await getOrCreateSection('Class 8', 'A');
   const section9A = await getOrCreateSection('Class 9', 'A', revathiStaff.id);
-  const section10A = await getOrCreateSection('Class 10', 'A', merandaStaff.id);
-  const section11A = await getOrCreateSection('Class 11', 'A', merandaStaff.id);
-  const section12A = await getOrCreateSection('Class 12', 'A', anithaStaff.id);
+  const section10A = await getOrCreateSection('Class 10', 'A');
+  const section11A = await getOrCreateSection('Class 11', 'A');
+  const section12A = await getOrCreateSection('Class 12', 'A');
 
   // Clean up any stale null-subject assignments so every teacher assignment shows a proper subject
   await prisma.staffAssignment.deleteMany({
     where: { schoolId: school.id, subjectId: null },
   });
+
+  // Enforce at most one Class Teacher section per seeded teacher (reconcile any existing duplicate sections)
+  const primaryClassTeacherSectionByStaff: Array<[string, string]> = [
+    [poojaStaff.id, sectionLkgA.id],
+    [merandaStaff.id, sectionUkgA.id],
+    [priyaStaff.id, section1A.id],
+    [anuStaff.id, section3B.id],
+    [anithaStaff.id, section5A.id],
+    [revathiStaff.id, section9A.id],
+  ];
+  for (const [staffId, primarySectionId] of primaryClassTeacherSectionByStaff) {
+    await prisma.section.updateMany({
+      where: {
+        schoolId: school.id,
+        academicYearId: academicYear.id,
+        classTeacherId: staffId,
+        id: { not: primarySectionId },
+      },
+      data: { classTeacherId: null },
+    });
+    await prisma.staffAssignment.updateMany({
+      where: {
+        schoolId: school.id,
+        academicYearId: academicYear.id,
+        staffId,
+        sectionId: { not: primarySectionId },
+        isClassTeacher: true,
+      },
+      data: { isClassTeacher: false },
+    });
+  }
 
   // Align Anitha's Class 3-B flag with Section 3-B's actual class teacher (Anu)
   if (section3B.classTeacherId && section3B.classTeacherId !== anithaStaff.id) {
@@ -801,7 +832,7 @@ async function main() {
           subjectId,
         },
       },
-      update: { ...(isClassTeacher ? { isClassTeacher: true } : {}) },
+      update: { isClassTeacher },
       create: {
         schoolId: school.id,
         academicYearId: academicYear.id,
@@ -813,7 +844,7 @@ async function main() {
     });
   };
 
-  // Connect all 6 teachers across LKG - Class 12 (covering every Secretary, VP, Principal, and Parent view)
+  // Connect all 6 teachers across LKG - Class 12 (each teacher is Class Teacher for at most 1 section)
   const assignmentMatrix: Array<[string, string, string, boolean]> = [
     [poojaStaff.id, sectionLkgA.id, english.id, true],
     [anithaStaff.id, sectionLkgA.id, math.id, false],
@@ -822,7 +853,7 @@ async function main() {
     [poojaStaff.id, sectionUkgA.id, math.id, false],
     [priyaStaff.id, section1A.id, social.id, true],
     [poojaStaff.id, section1A.id, english.id, false],
-    [priyaStaff.id, section2A.id, science.id, true],
+    [priyaStaff.id, section2A.id, science.id, false],
     [merandaStaff.id, section2A.id, english.id, false],
     [anuStaff.id, section3B.id, tamil.id, true],
     [anithaStaff.id, section3B.id, math.id, false],
@@ -830,23 +861,23 @@ async function main() {
     [merandaStaff.id, section3B.id, english.id, false],
     [priyaStaff.id, section3B.id, english.id, false],
     [revathiStaff.id, section3B.id, science.id, false],
-    [anuStaff.id, section4A.id, tamil.id, true],
+    [anuStaff.id, section4A.id, tamil.id, false],
     [revathiStaff.id, section4A.id, science.id, false],
     [anithaStaff.id, section5A.id, math.id, true],
     [revathiStaff.id, section5A.id, science.id, false],
     [merandaStaff.id, section5A.id, english.id, false],
-    [anuStaff.id, section6A.id, tamil.id, true],
+    [anuStaff.id, section6A.id, tamil.id, false],
     [poojaStaff.id, section6A.id, math.id, false],
-    [priyaStaff.id, section7A.id, english.id, true],
+    [priyaStaff.id, section7A.id, english.id, false],
     [anithaStaff.id, section7A.id, math.id, false],
-    [revathiStaff.id, section8A.id, science.id, true],
+    [revathiStaff.id, section8A.id, science.id, false],
     [anithaStaff.id, section8A.id, math.id, false],
     [revathiStaff.id, section9A.id, science.id, true],
     [priyaStaff.id, section9A.id, social.id, false],
-    [merandaStaff.id, section10A.id, math.id, true],
+    [merandaStaff.id, section10A.id, math.id, false],
     [revathiStaff.id, section10A.id, science.id, false],
-    [merandaStaff.id, section11A.id, english.id, true],
-    [anithaStaff.id, section12A.id, math.id, true],
+    [merandaStaff.id, section11A.id, english.id, false],
+    [anithaStaff.id, section12A.id, math.id, false],
   ];
   for (const [stId, secId, subId, isCt] of assignmentMatrix) {
     await upsertStaffAssignment(stId, secId, subId, isCt);

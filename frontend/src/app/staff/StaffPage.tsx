@@ -319,6 +319,39 @@ export const StaffPage: React.FC = () => {
   );
   const secretaryEligibleClasses = classes.filter((c) => isSecretaryAllowedClassName(c.name));
 
+  const getOtherClassTeacherLabel = useCallback(
+    (staffId: string, sectionId: string): string | null => {
+      if (!staffId) return null;
+      const fromSection = sections.find(
+        (sec) => sec.classTeacherId === staffId && sec.id !== sectionId,
+      );
+      if (fromSection) {
+        return `${fromSection.schoolClass?.name ?? 'Class'} - ${fromSection.name}`;
+      }
+      const staff = assignableTeachers.find((s) => s.id === staffId);
+      const fromTeacherSections = staff?.classTeacherSections?.find((sec) => sec.id !== sectionId);
+      if (fromTeacherSections) {
+        return `${fromTeacherSections.schoolClass?.name ?? 'Class'} - ${fromTeacherSections.name}`;
+      }
+      const fromAssignments = staff?.staffAssignments?.find(
+        (a) => a.isClassTeacher && a.sectionId !== sectionId,
+      );
+      if (fromAssignments) {
+        return `${fromAssignments.section?.schoolClass?.name ?? 'Class'} - ${fromAssignments.section?.name ?? ''}`;
+      }
+      return null;
+    },
+    [assignableTeachers, sections],
+  );
+
+  const selectedTeacherOtherClassTeacher = getOtherClassTeacherLabel(assignStaffId, assignSectionId);
+
+  useEffect(() => {
+    if (selectedTeacherOtherClassTeacher && isClassTeacher) {
+      setIsClassTeacher(false);
+    }
+  }, [selectedTeacherOtherClassTeacher, isClassTeacher]);
+
   return (
     <div>
       <PageHeader
@@ -815,11 +848,31 @@ export const StaffPage: React.FC = () => {
               ))}
             </select>
           </FormField>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 }}>
-            <input id="is-ct" type="checkbox" checked={isClassTeacher} onChange={(e) => setIsClassTeacher(e.target.checked)} />
-            <label htmlFor="is-ct" style={{ fontSize: '0.9rem', fontWeight: 600 }}>
-              Assign as Class Teacher for this section
-            </label>
+          <div style={{ marginBottom: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                id="is-ct"
+                type="checkbox"
+                checked={isClassTeacher && !selectedTeacherOtherClassTeacher}
+                disabled={Boolean(selectedTeacherOtherClassTeacher)}
+                onChange={(e) => setIsClassTeacher(e.target.checked)}
+              />
+              <label
+                htmlFor="is-ct"
+                style={{
+                  fontSize: '0.9rem',
+                  fontWeight: 600,
+                  color: selectedTeacherOtherClassTeacher ? 'var(--text-muted)' : 'inherit',
+                }}
+              >
+                Assign as Class Teacher for this section
+              </label>
+            </div>
+            {selectedTeacherOtherClassTeacher && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4, marginLeft: 22 }}>
+                Already Class Teacher for {selectedTeacherOtherClassTeacher}. A teacher can only be Class Teacher for one class.
+              </div>
+            )}
           </div>
           <Button type="submit" variant="accent" disabled={submittingAssign}>
             {submittingAssign ? 'Saving...' : 'Add Assignment'}

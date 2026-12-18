@@ -44,6 +44,12 @@ export interface StaffMember {
     role?: { code: RoleCode; name: string };
   };
   staffAssignments?: StaffAssignment[];
+  classTeacherSections?: Array<{
+    id: string;
+    name: string;
+    classId?: string;
+    schoolClass?: { id: string; name: string; displayOrder?: number };
+  }>;
 }
 
 export interface StaffHierarchyResponse {

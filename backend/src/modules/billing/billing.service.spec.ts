@@ -406,7 +406,6 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
       );
     });
 
-<<<<<<< Updated upstream
     it('rejects zero/negative totalFeeAmount on updateFeeRecord and recalculates balance when updated', async () => {
       const existingFee = {
         id: 'fee-1',
@@ -529,7 +528,8 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
       expect(res.feeRecord.amountPaid).toBe(0);
       expect(res.feeRecord.balanceAmount).toBe(20000);
       expect(res.feeRecord.paymentStatus).toBe(BillingPaymentStatusValue.PENDING);
-=======
+    });
+
     it('propagates updated fee structure amount to all linked fee records', async () => {
       const billingStaff = makeUser({
         userId: 'usr-billing-1',
@@ -610,7 +610,6 @@ describe('BillingModule Services, Calculations, IST Timestamps & RBAC', () => {
           },
         },
       ]);
->>>>>>> Stashed changes
     });
   });
 });

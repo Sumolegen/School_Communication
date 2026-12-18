@@ -523,11 +523,17 @@ export const ClassesPage: React.FC = () => {
               onChange={(e) => setSectionTeacherId(e.target.value)}
             >
               <option value="">-- Assign Later --</option>
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.user.fullName} ({t.employeeCode})
-                </option>
-              ))}
+              {teachers.map((t) => {
+                const existingSection = sections.find((s) => s.classTeacherId === t.id);
+                return (
+                  <option key={t.id} value={t.id} disabled={Boolean(existingSection)}>
+                    {t.user.fullName} ({t.employeeCode})
+                    {existingSection
+                      ? ` — Already Class Teacher for ${existingSection.schoolClass?.name ?? 'Class'} - ${existingSection.name}`
+                      : ''}
+                  </option>
+                );
+              })}
             </select>
           </FormField>
           <Button type="submit" variant="accent">

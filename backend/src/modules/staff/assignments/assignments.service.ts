@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '@config/prisma.service';
 import { clearJwtAuthCache } from '@core/auth/jwt.strategy';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
@@ -84,11 +84,57 @@ export class AssignmentsService {
 
     const academicYearId = dto.academicYearId ?? section.academicYearId;
 
+    if (dto.isClassTeacher) {
+      const [otherSection, otherAssignment] = await Promise.all([
+        this.prisma.section.findFirst({
+          where: {
+            schoolId,
+            academicYearId,
+            classTeacherId: staff.id,
+            id: { not: section.id },
+          },
+          include: { schoolClass: { select: { name: true } } },
+        }),
+        this.prisma.staffAssignment.findFirst({
+          where: {
+            schoolId,
+            academicYearId,
+            staffId: staff.id,
+            isClassTeacher: true,
+            sectionId: { not: section.id },
+          },
+          include: { section: { include: { schoolClass: { select: { name: true } } } } },
+        }),
+      ]);
+
+      const conflictLabel = otherSection
+        ? `${otherSection.schoolClass.name} - ${otherSection.name}`
+        : otherAssignment
+          ? `${otherAssignment.section.schoolClass.name} - ${otherAssignment.section.name}`
+          : null;
+
+      if (conflictLabel) {
+        throw new ConflictException(
+          `${staff.user.fullName} is already the Class Teacher for ${conflictLabel}. A teacher can only be Class Teacher for one class.`,
+        );
+      }
+    }
+
     const saved = await this.prisma.$transaction(async (tx) => {
       if (dto.isClassTeacher) {
         await tx.section.update({
           where: { id: section.id },
           data: { classTeacherId: staff.id },
+        });
+        await tx.staffAssignment.updateMany({
+          where: {
+            schoolId,
+            academicYearId,
+            sectionId: section.id,
+            staffId: { not: staff.id },
+            isClassTeacher: true,
+          },
+          data: { isClassTeacher: false },
         });
       }
 
@@ -103,7 +149,7 @@ export class AssignmentsService {
       });
 
       if (existing) {
-        return tx.staffAssignment.update({
+        const updatedAssignment = await tx.staffAssignment.update({
           where: { id: existing.id },
           data: { isClassTeacher: dto.isClassTeacher ?? existing.isClassTeacher },
           include: {
@@ -112,6 +158,26 @@ export class AssignmentsService {
             subject: true,
           },
         });
+
+        if (dto.isClassTeacher === false) {
+          const remainingCt = await tx.staffAssignment.count({
+            where: {
+              schoolId,
+              academicYearId,
+              staffId: staff.id,
+              sectionId: section.id,
+              isClassTeacher: true,
+            },
+          });
+          if (remainingCt === 0) {
+            await tx.section.updateMany({
+              where: { id: section.id, schoolId, classTeacherId: staff.id },
+              data: { classTeacherId: null },
+            });
+          }
+        }
+
+        return updatedAssignment;
       }
 
       return tx.staffAssignment.create({

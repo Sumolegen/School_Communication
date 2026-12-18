@@ -229,6 +229,56 @@ export class ClassesService {
     return created;
   }
 
+  private async assertSingleClassTeacherAssignment(
+    schoolId: string,
+    academicYearId: string,
+    classTeacherId: string,
+    excludeSectionId?: string,
+  ): Promise<void> {
+    const teacher = await this.prisma.staffProfile.findFirst({
+      where: { id: classTeacherId, schoolId, isActive: true },
+      include: { user: { select: { fullName: true } } },
+    });
+    if (!teacher) throw new BadRequestException('Class teacher does not belong to this school.');
+    if (!teacher.isTeacher) {
+      throw new BadRequestException('Only active teachers can be assigned as Class Teacher.');
+    }
+
+    const [otherSection, otherAssignment] = await Promise.all([
+      this.prisma.section.findFirst({
+        where: {
+          schoolId,
+          academicYearId,
+          classTeacherId,
+          ...(excludeSectionId ? { id: { not: excludeSectionId } } : {}),
+        },
+        include: { schoolClass: { select: { name: true } } },
+      }),
+      this.prisma.staffAssignment.findFirst({
+        where: {
+          schoolId,
+          academicYearId,
+          staffId: classTeacherId,
+          isClassTeacher: true,
+          ...(excludeSectionId ? { sectionId: { not: excludeSectionId } } : {}),
+        },
+        include: { section: { include: { schoolClass: { select: { name: true } } } } },
+      }),
+    ]);
+
+    const conflictLabel = otherSection
+      ? `${otherSection.schoolClass.name} - ${otherSection.name}`
+      : otherAssignment
+        ? `${otherAssignment.section.schoolClass.name} - ${otherAssignment.section.name}`
+        : null;
+
+    if (conflictLabel) {
+      throw new ConflictException(
+        `${teacher.user.fullName} is already the Class Teacher for ${conflictLabel}. A teacher can only be Class Teacher for one class.`,
+      );
+    }
+  }
+
   async createSection(dto: CreateSectionDto, user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
     const schoolClass = await this.prisma.schoolClass.findFirst({
@@ -253,10 +303,7 @@ export class ClassesService {
     }
 
     if (dto.classTeacherId) {
-      const teacher = await this.prisma.staffProfile.findFirst({
-        where: { id: dto.classTeacherId, schoolId, isActive: true },
-      });
-      if (!teacher) throw new BadRequestException('Class teacher does not belong to this school.');
+      await this.assertSingleClassTeacherAssignment(schoolId, academicYearId, dto.classTeacherId);
     }
 
     const section = await this.prisma.section.create({
@@ -474,10 +521,7 @@ export class ClassesService {
     }
 
     if (dto.classTeacherId) {
-      const teacher = await this.prisma.staffProfile.findFirst({
-        where: { id: dto.classTeacherId, schoolId, isActive: true },
-      });
-      if (!teacher) throw new BadRequestException('Class teacher does not belong to this school.');
+      await this.assertSingleClassTeacherAssignment(schoolId, section.academicYearId, dto.classTeacherId, id);
     }
 
     const nextSectionName = trimmedSectionName ?? section.name;
@@ -550,6 +594,19 @@ export class ClassesService {
         },
         include: { schoolClass: true, academicYear: true },
       });
+
+      if (dto.classTeacherId !== undefined) {
+        await tx.staffAssignment.updateMany({
+          where: {
+            schoolId,
+            academicYearId: section.academicYearId,
+            sectionId: id,
+            isClassTeacher: true,
+            ...(dto.classTeacherId ? { staffId: { not: dto.classTeacherId } } : {}),
+          },
+          data: { isClassTeacher: false },
+        });
+      }
 
       if (nextClassId !== section.classId) {
         const remainingInOldClass = await tx.section.count({
