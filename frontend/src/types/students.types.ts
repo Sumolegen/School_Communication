@@ -65,6 +65,7 @@ export interface ParentAccountRecord {
   phone: string;
   fullName: string;
   email?: string | null;
+  visiblePassword?: string | null;
   isActive: boolean;
   lastLoginAt?: string | null;
   createdAt?: string;

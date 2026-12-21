@@ -10,6 +10,7 @@ import {
   assertSectionAccess,
   assertStudentAccess,
   buildPaginatedResult,
+  encryptCredentialSecret,
   generateTemporaryPin,
   hashSecret,
   isFullSchoolAdmin,
@@ -311,7 +312,10 @@ export class ProfilesService {
     const studentRole = await this.prisma.role.findUnique({ where: { code: RoleCode.STUDENT } });
     const generatedParentPin = dto.parentPin?.trim() || generateTemporaryPin(6);
     const defaultPinHash = await hashSecret(generatedParentPin);
+    const defaultPinEncrypted = encryptCredentialSecret(generatedParentPin);
+    const studentPlainPin = dto.studentPin?.trim() || generatedParentPin;
     const studentPinHash = dto.studentPin ? await hashSecret(dto.studentPin) : defaultPinHash;
+    const studentPinEncrypted = encryptCredentialSecret(studentPlainPin);
 
     let createdParentCredentials: { phone: string; temporaryPin: string } | null = null;
 
@@ -332,6 +336,7 @@ export class ProfilesService {
             phone: cleanStudentPhone,
             fullName: dto.fullName.trim(),
             pinOrPasswordHash: studentPinHash,
+            pinOrPasswordEncrypted: studentPinEncrypted,
             isPreRegistered: true,
             isActive,
           },
@@ -378,6 +383,7 @@ export class ProfilesService {
                 phone: cleanGuardianPhone,
                 fullName: dto.parentFullName?.trim() || `Parent of ${dto.fullName.trim()}`,
                 pinOrPasswordHash: defaultPinHash,
+                pinOrPasswordEncrypted: defaultPinEncrypted,
                 isPreRegistered: true,
                 isActive: true,
               },
@@ -517,6 +523,7 @@ export class ProfilesService {
     const cleanPhone = dto.parentPhone.replace(/[\s\-+]/g, '');
     const generatedTempPin = dto.parentPin?.trim() || generateTemporaryPin(6);
     const pinHash = await hashSecret(generatedTempPin);
+    const pinEncrypted = encryptCredentialSecret(generatedTempPin);
     let createdNewParent = false;
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -534,6 +541,7 @@ export class ProfilesService {
             phone: cleanPhone,
             fullName: dto.parentFullName.trim(),
             pinOrPasswordHash: pinHash,
+            pinOrPasswordEncrypted: pinEncrypted,
             isPreRegistered: true,
             isActive: true,
           },

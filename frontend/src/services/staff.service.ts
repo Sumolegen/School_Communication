@@ -144,6 +144,7 @@ export const staffService = {
       assignedClassIds?: string[];
       isTeacher?: boolean;
       isActive?: boolean;
+      newPinOrPassword?: string;
     },
   ) => {
     const { data } = await apiClient.patch<StaffMember>(`/staff/${id}`, payload, {

@@ -3,7 +3,15 @@ import { PrismaService } from '@config/prisma.service';
 import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { buildPaginatedResult, generateTemporaryPin, hashSecret, normalizePagination, resolveEffectiveSchoolId, sortBySearchPrefix } from '@shared/utils';
+import {
+  buildPaginatedResult,
+  encryptCredentialSecret,
+  generateTemporaryPin,
+  hashSecret,
+  normalizePagination,
+  resolveEffectiveSchoolId,
+  sortBySearchPrefix,
+} from '@shared/utils';
 import { CreateUserDto, UpdateOwnProfileDto, UpdateUserDto, UsersQueryDto } from './users.dto';
 
 const USER_PUBLIC_SELECT = {
@@ -111,6 +119,7 @@ export class UsersService {
 
     const generatedPin = dto.pinOrPassword?.trim() || generateTemporaryPin(6);
     const pinOrPasswordHash = await hashSecret(generatedPin);
+    const pinOrPasswordEncrypted = encryptCredentialSecret(generatedPin);
 
     const created = await this.prisma.user.create({
       data: {
@@ -120,6 +129,7 @@ export class UsersService {
         fullName: dto.fullName.trim(),
         email: dto.email?.trim() || null,
         pinOrPasswordHash,
+        pinOrPasswordEncrypted,
         isPreRegistered: true,
         isActive: true,
       },
@@ -213,6 +223,7 @@ export class UsersService {
     };
     if (dto.newPinOrPassword) {
       data.pinOrPasswordHash = await hashSecret(dto.newPinOrPassword);
+      data.pinOrPasswordEncrypted = encryptCredentialSecret(dto.newPinOrPassword);
     }
 
     return this.prisma.user.update({

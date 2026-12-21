@@ -11,7 +11,7 @@ import { PrismaService, withDbConnectionRetry } from '@config/prisma.service';
 import { PermissionsService } from '@core/permissions/permissions.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { generateNumericOtp, hashSecret, sha256, verifySecret } from '@shared/utils';
+import { encryptCredentialSecret, generateNumericOtp, hashSecret, sha256, verifySecret } from '@shared/utils';
 import {
   LoginDto,
   RefreshTokenDto,
@@ -198,6 +198,7 @@ export class AuthService {
 
     const cleanAdminPhone = this.normalizePhone(dto.adminPhone);
     const adminPasswordHash = await hashSecret(dto.adminPassword);
+    const adminPasswordEncrypted = encryptCredentialSecret(dto.adminPassword);
 
     const createdAdminUserId = await this.prisma.$transaction(async (tx) => {
       const school = await tx.school.create({
@@ -245,6 +246,7 @@ export class AuthService {
           fullName: dto.adminFullName.trim(),
           email: dto.adminEmail?.trim() || null,
           pinOrPasswordHash: adminPasswordHash,
+          pinOrPasswordEncrypted: adminPasswordEncrypted,
           isPreRegistered: true,
           isActive: true,
         },

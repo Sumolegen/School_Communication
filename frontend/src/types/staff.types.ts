@@ -39,6 +39,7 @@ export interface StaffMember {
     fullName: string;
     phone?: string;
     email?: string | null;
+    visiblePassword?: string | null;
     avatarUrl?: string | null;
     isActive: boolean;
     role?: { code: RoleCode; name: string };

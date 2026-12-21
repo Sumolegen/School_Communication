@@ -20,6 +20,7 @@ export const ParentsPage: React.FC = () => {
   const { user } = useAuth();
   const { hasPermission } = usePermissions();
   const { showToast } = useNotifications();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const isAdmin = isPrincipalOrAdmin(user?.role);
   const canManage = hasPermission('PARENT_MANAGE');
   const canCreateCredentials = isAdmin && canManage;
@@ -269,6 +270,20 @@ export const ParentsPage: React.FC = () => {
             columns={[
               { key: 'name', header: 'Parent Name', render: (p) => <strong>{p.fullName}</strong> },
               { key: 'phone', header: 'Mobile (Login)', render: (p) => p.phone },
+              ...(isSuperAdmin
+                ? [
+                    {
+                      key: 'password',
+                      header: 'Password',
+                      render: (p: ParentAccountRecord) =>
+                        p.visiblePassword ? (
+                          <code style={{ fontWeight: 600 }}>{p.visiblePassword}</code>
+                        ) : (
+                          <span style={{ color: 'var(--text-muted)' }}>Not set</span>
+                        ),
+                    },
+                  ]
+                : []),
               { key: 'email', header: 'Email', render: (p) => p.email || '—' },
               {
                 key: 'children',

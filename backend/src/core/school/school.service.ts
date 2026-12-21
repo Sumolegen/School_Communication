@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { PrismaService } from '@config/prisma.service';
 import { RoleCode } from '@shared/enums';
 import { AuthUser } from '@shared/interfaces';
-import { hashSecret } from '@shared/utils';
+import { encryptCredentialSecret, hashSecret } from '@shared/utils';
 import { CreateSchoolDto, UpdateSchoolDto } from './school.dto';
 
 @Injectable()
@@ -132,7 +132,9 @@ export class SchoolService {
       throw new ConflictException(`School code "${normalizedCode}" already exists.`);
     }
 
-    const adminHash = dto.adminPassword ? await hashSecret(dto.adminPassword) : await hashSecret('Admin@123');
+    const plainAdminSecret = dto.adminPassword || 'Admin@123';
+    const adminHash = await hashSecret(plainAdminSecret);
+    const adminEncrypted = encryptCredentialSecret(plainAdminSecret);
     const principalRole = await this.prisma.role.findFirst({
       where: { code: { in: [RoleCode.PRINCIPAL, RoleCode.SCHOOL_ADMIN] } },
       orderBy: { code: 'asc' },
@@ -186,6 +188,7 @@ export class SchoolService {
             phone: dto.adminPhone.trim(),
             fullName: dto.adminFullName?.trim() || `${school.name} Principal`,
             pinOrPasswordHash: adminHash,
+            pinOrPasswordEncrypted: adminEncrypted,
             isPreRegistered: true,
             isActive: true,
           },

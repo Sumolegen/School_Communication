@@ -104,6 +104,11 @@ export class UpdateStaffDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Length(4, 32, { message: 'Login PIN / Password must be between 4 and 32 characters.' })
+  newPinOrPassword?: string;
 }
 
 export class StaffQueryDto {

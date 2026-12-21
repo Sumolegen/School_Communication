@@ -14,6 +14,8 @@ import {
   assertStudentAccess,
   buildClassSectionSearchTokens,
   buildPaginatedResult,
+  decryptCredentialSecret,
+  encryptCredentialSecret,
   getStudentOrParentSectionIds,
   hashSecret,
   isFullSchoolAdmin,
@@ -33,7 +35,7 @@ export class StaffService {
     private readonly auditLogs: AuditLogsService,
   ) {}
 
-  private staffInclude(isParentOrStudent: boolean) {
+  private staffInclude(isParentOrStudent: boolean, includeEncryptedSecret = false) {
     return {
       user: {
         select: {
@@ -43,6 +45,7 @@ export class StaffService {
           isActive: true,
           role: { select: { code: true, name: true } },
           ...(isParentOrStudent ? {} : { phone: true, email: true }),
+          ...(includeEncryptedSecret && !isParentOrStudent ? { pinOrPasswordEncrypted: true } : {}),
         },
       },
       reportsTo: {
@@ -77,9 +80,18 @@ export class StaffService {
     };
   }
 
-  private mapStaffRecord(s: any) {
+  private mapStaffRecord(s: any, includeVisiblePassword = false) {
+    const rawUser = s?.user ? { ...s.user } : undefined;
+    const encrypted = rawUser?.pinOrPasswordEncrypted;
+    if (rawUser && 'pinOrPasswordEncrypted' in rawUser) {
+      delete rawUser.pinOrPasswordEncrypted;
+    }
+    if (rawUser && includeVisiblePassword) {
+      rawUser.visiblePassword = decryptCredentialSecret(encrypted);
+    }
     return {
       ...s,
+      ...(rawUser ? { user: rawUser } : {}),
       roleCode: s.user?.role?.code ?? (s.isTeacher ? RoleCode.TEACHER : RoleCode.SCHOOL_ADMIN),
       assignedClasses: (s.secretaryClassAssignments ?? []).map((a: any) => a.schoolClass),
     };
@@ -260,10 +272,11 @@ export class StaffService {
         : {}),
     };
 
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
     const allActive = await withDbConnectionRetry(() =>
       this.prisma.staffProfile.findMany({
         where,
-        include: this.staffInclude(isParentOrStudent),
+        include: this.staffInclude(isParentOrStudent, includeEncryptedSecret),
         orderBy: [{ isTeacher: 'asc' }, { createdAt: 'desc' }],
       }),
     );
@@ -280,6 +293,7 @@ export class StaffService {
         .map((s) =>
           this.mapStaffRecord(
             scopedSectionIds ? this.filterAssignmentsToSections(s, scopedSectionIds) : s,
+            includeEncryptedSecret,
           ),
         ),
       trimmedSearch,
@@ -305,11 +319,12 @@ export class StaffService {
   async getHierarchy(user: AuthUser, schoolIdParam?: string) {
     const schoolId = resolveEffectiveSchoolId(user, schoolIdParam);
     const fullAdmin = isFullSchoolAdmin(user);
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
 
     const [allStaff, principalUsers, directPrincipalClasses] = await Promise.all([
       this.prisma.staffProfile.findMany({
         where: { schoolId, isActive: true, user: { isActive: true } },
-        include: this.staffInclude(false),
+        include: this.staffInclude(false, includeEncryptedSecret),
         orderBy: { createdAt: 'asc' },
       }),
       user.role === RoleCode.SECRETARY
@@ -325,6 +340,7 @@ export class StaffService {
               fullName: true,
               phone: true,
               email: true,
+              ...(includeEncryptedSecret ? { pinOrPasswordEncrypted: true } : {}),
               role: { select: { code: true, name: true } },
               staffProfile: { select: { id: true, employeeCode: true, designation: true } },
             },
@@ -343,7 +359,7 @@ export class StaffService {
         : Promise.resolve([]),
     ]);
 
-    const mapped = allStaff.map((s) => this.mapStaffRecord(s));
+    const mapped = allStaff.map((s) => this.mapStaffRecord(s, includeEncryptedSecret));
     const principalRecord =
       mapped.find((s) => s.roleCode === RoleCode.PRINCIPAL || s.roleCode === RoleCode.SCHOOL_ADMIN) ??
       (principalUsers[0]
@@ -359,6 +375,9 @@ export class StaffService {
               fullName: principalUsers[0].fullName,
               phone: principalUsers[0].phone,
               email: principalUsers[0].email,
+              ...(includeEncryptedSecret
+                ? { visiblePassword: decryptCredentialSecret((principalUsers[0] as any).pinOrPasswordEncrypted) }
+                : {}),
             },
           }
         : null);
@@ -399,9 +418,10 @@ export class StaffService {
       ? await this.resolveParentOrStudentSectionIds(user)
       : undefined;
 
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
     const staff = await this.prisma.staffProfile.findFirst({
       where: { id, schoolId, isActive: true },
-      include: this.staffInclude(isParentOrStudent),
+      include: this.staffInclude(isParentOrStudent, includeEncryptedSecret),
     });
     if (!staff) throw new NotFoundException('Staff profile not found.');
 
@@ -417,6 +437,7 @@ export class StaffService {
 
     return this.mapStaffRecord(
       scopedSectionIds ? this.filterAssignmentsToSections(staff, scopedSectionIds) : staff,
+      includeEncryptedSecret,
     );
   }
 
@@ -494,7 +515,9 @@ export class StaffService {
       reportsToId = principalProfile?.id ?? null;
     }
 
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
     const pinHash = await hashSecret(rawSecret);
+    const pinEncrypted = encryptCredentialSecret(rawSecret);
     const isTeacher = targetRoleCode === RoleCode.TEACHER ? (dto.isTeacher ?? true) : false;
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -506,6 +529,7 @@ export class StaffService {
           fullName: dto.fullName.trim(),
           email: dto.email?.trim() || null,
           pinOrPasswordHash: pinHash,
+          pinOrPasswordEncrypted: pinEncrypted,
           isPreRegistered: true,
           isActive: true,
         },
@@ -535,7 +559,7 @@ export class StaffService {
 
       return tx.staffProfile.findUnique({
         where: { id: staffProfile.id },
-        include: this.staffInclude(false),
+        include: this.staffInclude(false, includeEncryptedSecret),
       });
     });
 
@@ -550,7 +574,7 @@ export class StaffService {
       metadata: { roleCode: targetRoleCode, assignedClassIds },
     });
 
-    return this.mapStaffRecord(created);
+    return this.mapStaffRecord(created, includeEncryptedSecret);
   }
 
   async update(id: string, dto: UpdateStaffDto, user: AuthUser) {
@@ -667,13 +691,19 @@ export class StaffService {
           ? nextRoleCode === RoleCode.TEACHER
           : undefined;
 
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
+    const trimmedNewPin = dto.newPinOrPassword?.trim();
+    const newPinHash = trimmedNewPin ? await hashSecret(trimmedNewPin) : undefined;
+    const newPinEncrypted = trimmedNewPin ? encryptCredentialSecret(trimmedNewPin) : undefined;
+
     const updated = await this.prisma.$transaction(async (tx) => {
       if (
         dto.fullName !== undefined ||
         nextPhone !== undefined ||
         dto.email !== undefined ||
         dto.isActive !== undefined ||
-        nextRoleRecord !== null
+        nextRoleRecord !== null ||
+        newPinHash !== undefined
       ) {
         await tx.user.update({
           where: { id: existing.userId },
@@ -683,6 +713,8 @@ export class StaffService {
             ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
             ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
             ...(nextRoleRecord ? { roleId: nextRoleRecord.id } : {}),
+            ...(newPinHash ? { pinOrPasswordHash: newPinHash } : {}),
+            ...(newPinEncrypted ? { pinOrPasswordEncrypted: newPinEncrypted } : {}),
           },
         });
       }
@@ -716,7 +748,7 @@ export class StaffService {
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
           ...(nextReportsToId !== undefined ? { reportsToId: nextReportsToId } : {}),
         },
-        include: this.staffInclude(false),
+        include: this.staffInclude(false, includeEncryptedSecret),
       });
     });
 
@@ -730,7 +762,7 @@ export class StaffService {
       description: `Updated staff profile ${updated.user.fullName} (${updated.employeeCode}).`,
     });
 
-    return this.mapStaffRecord(updated);
+    return this.mapStaffRecord(updated, includeEncryptedSecret);
   }
 
   async remove(id: string, user: AuthUser) {

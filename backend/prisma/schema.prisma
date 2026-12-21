@@ -277,6 +277,7 @@ model User {
   roleId              String    @map("role_id")
   phone               String
   pinOrPasswordHash   String    @map("pin_or_password_hash")
+  pinOrPasswordEncrypted String? @map("pin_or_password_encrypted")
   fullName            String    @map("full_name")
   email               String?
   avatarUrl           String?   @map("avatar_url")

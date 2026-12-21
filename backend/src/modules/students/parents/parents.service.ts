@@ -17,6 +17,8 @@ import {
   assertStudentAccess,
   buildClassSectionSearchTokens,
   buildPaginatedResult,
+  decryptCredentialSecret,
+  encryptCredentialSecret,
   generateTemporaryPin,
   hashSecret,
   isFullSchoolAdmin,
@@ -40,6 +42,19 @@ export class ParentsService {
       return user.assignedSectionIds;
     }
     return [];
+  }
+
+  private mapParentRecord<T extends Record<string, any> | null>(
+    record: T,
+    includeVisiblePassword: boolean,
+  ): T {
+    if (!record) return record;
+    const { pinOrPasswordEncrypted, ...rest } = record;
+    return (
+      includeVisiblePassword
+        ? { ...rest, visiblePassword: decryptCredentialSecret(pinOrPasswordEncrypted) }
+        : rest
+    ) as T;
   }
 
   async findAll(query: ParentsQueryDto, user: AuthUser) {
@@ -108,12 +123,14 @@ export class ParentsService {
         : {}),
     };
 
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
     const selectParent = {
       id: true,
       schoolId: true,
       phone: true,
       fullName: true,
       email: true,
+      ...(includeEncryptedSecret ? { pinOrPasswordEncrypted: true } : {}),
       isActive: true,
       lastLoginAt: true,
       createdAt: true,
@@ -164,7 +181,8 @@ export class ParentsService {
           buildClassSectionSearchTokens(l.student.section?.schoolClass?.name, l.student.section?.name),
         ),
       ]);
-      return buildPaginatedResult(sorted.slice(skip, skip + limit), sorted.length, page, limit);
+      const mapped = sorted.slice(skip, skip + limit).map((p) => this.mapParentRecord(p, includeEncryptedSecret));
+      return buildPaginatedResult(mapped, sorted.length, page, limit);
     }
 
     const [items, total] = await Promise.all([
@@ -178,11 +196,17 @@ export class ParentsService {
       this.prisma.user.count({ where }),
     ]);
 
-    return buildPaginatedResult(items, total, page, limit);
+    return buildPaginatedResult(
+      items.map((p) => this.mapParentRecord(p, includeEncryptedSecret)),
+      total,
+      page,
+      limit,
+    );
   }
 
   async findOne(id: string, user: AuthUser) {
     const schoolId = resolveEffectiveSchoolId(user);
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
     const parent = await this.prisma.user.findFirst({
       where: { id, schoolId, role: { code: RoleCode.PARENT } },
       select: {
@@ -191,6 +215,7 @@ export class ParentsService {
         phone: true,
         fullName: true,
         email: true,
+        ...(includeEncryptedSecret ? { pinOrPasswordEncrypted: true } : {}),
         isActive: true,
         lastLoginAt: true,
         createdAt: true,
@@ -228,10 +253,10 @@ export class ParentsService {
       if (visibleLinks.length === 0) {
         throw new ForbiddenException('You do not have access to this parent record.');
       }
-      return { ...parent, parentLinks: visibleLinks };
+      return { ...this.mapParentRecord(parent, includeEncryptedSecret), parentLinks: visibleLinks };
     }
 
-    return parent;
+    return this.mapParentRecord(parent, includeEncryptedSecret);
   }
 
   async create(dto: CreateParentDto, user: AuthUser) {
@@ -260,10 +285,12 @@ export class ParentsService {
       throw new ConflictException(`Mobile number is already registered to a ${existingUser.role.code} account.`);
     }
 
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
     const explicitPin = dto.pinOrPassword?.trim();
     const generatedTemporaryPin = !existingUser && !explicitPin ? generateTemporaryPin(6) : null;
     const rawSecret = explicitPin ?? generatedTemporaryPin;
     const hashedSecret = rawSecret ? await hashSecret(rawSecret) : null;
+    const encryptedSecret = rawSecret ? encryptCredentialSecret(rawSecret) : null;
 
     const parent = await this.prisma.$transaction(async (tx) => {
       let targetParent = existingUser;
@@ -276,6 +303,7 @@ export class ParentsService {
             fullName: dto.fullName.trim(),
             email: dto.email?.trim() || null,
             pinOrPasswordHash: hashedSecret!,
+            pinOrPasswordEncrypted: encryptedSecret,
             isPreRegistered: true,
             isActive: true,
           },
@@ -288,6 +316,7 @@ export class ParentsService {
             fullName: dto.fullName.trim(),
             ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
             ...(hashedSecret ? { pinOrPasswordHash: hashedSecret } : {}),
+            ...(encryptedSecret ? { pinOrPasswordEncrypted: encryptedSecret } : {}),
             isActive: true,
           },
           include: { role: { select: { code: true } } },
@@ -325,6 +354,7 @@ export class ParentsService {
           phone: true,
           fullName: true,
           email: true,
+          ...(includeEncryptedSecret ? { pinOrPasswordEncrypted: true } : {}),
           isActive: true,
           parentLinks: {
             include: {
@@ -356,7 +386,7 @@ export class ParentsService {
     });
 
     return {
-      parent,
+      parent: this.mapParentRecord(parent, includeEncryptedSecret),
       temporaryPin: generatedTemporaryPin,
     };
   }
@@ -429,9 +459,10 @@ export class ParentsService {
       }
     }
 
-    const newPinHash = dto.newPinOrPassword?.trim()
-      ? await hashSecret(dto.newPinOrPassword.trim())
-      : undefined;
+    const includeEncryptedSecret = user.role === RoleCode.SUPER_ADMIN;
+    const trimmedNewPin = dto.newPinOrPassword?.trim();
+    const newPinHash = trimmedNewPin ? await hashSecret(trimmedNewPin) : undefined;
+    const newPinEncrypted = trimmedNewPin ? encryptCredentialSecret(trimmedNewPin) : undefined;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -442,6 +473,7 @@ export class ParentsService {
           ...(dto.email !== undefined ? { email: dto.email.trim() || null } : {}),
           ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
           ...(newPinHash ? { pinOrPasswordHash: newPinHash } : {}),
+          ...(newPinEncrypted ? { pinOrPasswordEncrypted: newPinEncrypted } : {}),
         },
       });
 
@@ -491,6 +523,7 @@ export class ParentsService {
           phone: true,
           fullName: true,
           email: true,
+          ...(includeEncryptedSecret ? { pinOrPasswordEncrypted: true } : {}),
           isActive: true,
           parentLinks: {
             include: {
@@ -522,6 +555,6 @@ export class ParentsService {
 
     clearJwtAuthCache(id);
 
-    return updated;
+    return this.mapParentRecord(updated, includeEncryptedSecret);
   }
 }

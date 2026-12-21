@@ -7,12 +7,19 @@ import { AuditLogsService } from '@modules/audit-logs/audit-logs.service';
 import { BillingController } from '@modules/billing/controllers/billing.controller';
 import { ParentCommunicationService } from '@modules/communication/parent-communication/parent-communication.service';
 import { StaffService } from '@modules/staff/staff.service';
+import { ParentsService } from '@modules/students/parents/parents.service';
 import { ROLES_KEY } from '@shared/decorators/roles.decorator';
 import { RoleCode } from '@shared/enums';
 import { PermissionsGuard } from '@shared/guards/permissions.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
 import { AuthUser } from '@shared/interfaces';
-import { calculatePercentage, resolveGrade, sortBySearchPrefix } from '@shared/utils';
+import {
+  calculatePercentage,
+  decryptCredentialSecret,
+  encryptCredentialSecret,
+  resolveGrade,
+  sortBySearchPrefix,
+} from '@shared/utils';
 
 function mockContext(user: AuthUser): ExecutionContext {
   return {
@@ -374,5 +381,96 @@ describe('RBAC, Permissions, Messaging Controls, and Grading Rules', () => {
       (s) => [s.fullName, s.admissionNo],
     );
     expect(multiChar.map((s) => s.fullName)).toEqual(['Ananya Karthik', 'Pranav Aravind']);
+  });
+
+  it('exposes decrypted visiblePassword on Parents and Staff records strictly to SUPER_ADMIN only', async () => {
+    const encryptedParentPin = encryptCredentialSecret('1234');
+    const encryptedStaffPin = encryptCredentialSecret('Staff@99');
+    expect(decryptCredentialSecret(encryptedParentPin)).toBe('1234');
+    expect(decryptCredentialSecret(encryptedStaffPin)).toBe('Staff@99');
+
+    const parentsPrismaMock = {
+      user: {
+        findMany: jest.fn().mockImplementation(async ({ select }) => [
+          {
+            id: 'par-1',
+            schoolId: 'school-a',
+            phone: '9840100010',
+            fullName: 'Aravind N',
+            email: null,
+            ...(select?.pinOrPasswordEncrypted ? { pinOrPasswordEncrypted: encryptedParentPin } : {}),
+            isActive: true,
+            parentLinks: [],
+          },
+        ]),
+        count: jest.fn().mockResolvedValue(1),
+      },
+    } as unknown as PrismaService;
+    const parentsService = new ParentsService(parentsPrismaMock, { log: jest.fn() } as unknown as AuditLogsService);
+
+    const superAdminUser: AuthUser = {
+      userId: 'sa-1',
+      schoolId: 'school-a',
+      role: RoleCode.SUPER_ADMIN,
+      permissions: [],
+      phone: '9999999999',
+      fullName: 'Platform Super Admin',
+      linkedStudentIds: [],
+      assignedSectionIds: [],
+    };
+    const principalUser: AuthUser = {
+      userId: 'prin-1',
+      schoolId: 'school-a',
+      role: RoleCode.PRINCIPAL,
+      permissions: [],
+      phone: '9876543210',
+      fullName: 'Principal',
+      linkedStudentIds: [],
+      assignedSectionIds: [],
+    };
+
+    const saParents = await parentsService.findAll({}, superAdminUser);
+    expect((saParents.items[0] as any).visiblePassword).toBe('1234');
+    expect((saParents.items[0] as any).pinOrPasswordEncrypted).toBeUndefined();
+
+    const prinParents = await parentsService.findAll({}, principalUser);
+    expect((prinParents.items[0] as any).visiblePassword).toBeUndefined();
+    expect((prinParents.items[0] as any).pinOrPasswordEncrypted).toBeUndefined();
+
+    const staffPrismaMock = {
+      staffProfile: {
+        findMany: jest.fn().mockImplementation(async ({ include }) => [
+          {
+            id: 'stf-1',
+            userId: 'usr-stf-1',
+            employeeCode: 'TCH-001',
+            designation: 'Teacher',
+            isTeacher: true,
+            user: {
+              id: 'usr-stf-1',
+              fullName: 'Anitha Krishnan',
+              phone: '9876543211',
+              isActive: true,
+              role: { code: RoleCode.TEACHER, name: 'Teacher' },
+              ...(include?.user?.select?.pinOrPasswordEncrypted
+                ? { pinOrPasswordEncrypted: encryptedStaffPin }
+                : {}),
+            },
+            secretaryClassAssignments: [],
+            staffAssignments: [],
+            classTeacherSections: [],
+          },
+        ]),
+      },
+    } as unknown as PrismaService;
+    const staffService = new StaffService(staffPrismaMock, { log: jest.fn() } as unknown as AuditLogsService);
+
+    const saStaff = await staffService.findAll({}, superAdminUser);
+    expect((saStaff.items[0].user as any).visiblePassword).toBe('Staff@99');
+    expect((saStaff.items[0].user as any).pinOrPasswordEncrypted).toBeUndefined();
+
+    const prinStaff = await staffService.findAll({}, principalUser);
+    expect((prinStaff.items[0].user as any).visiblePassword).toBeUndefined();
+    expect((prinStaff.items[0].user as any).pinOrPasswordEncrypted).toBeUndefined();
   });
 });

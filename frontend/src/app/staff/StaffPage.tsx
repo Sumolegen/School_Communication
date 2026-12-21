@@ -88,6 +88,7 @@ export const StaffPage: React.FC = () => {
   const [editQualification, setEditQualification] = useState('');
   const [editRoleCode, setEditRoleCode] = useState<RoleCode>('TEACHER');
   const [editAssignedClassIds, setEditAssignedClassIds] = useState<string[]>([]);
+  const [editPinOrPassword, setEditPinOrPassword] = useState('');
 
   const [assignStaffId, setAssignStaffId] = useState('');
   const [assignSectionId, setAssignSectionId] = useState(initialSectionsCache[0]?.id ?? '');
@@ -252,6 +253,7 @@ export const StaffPage: React.FC = () => {
     setEditQualification(staff.qualification ?? '');
     setEditRoleCode(targetRole);
     setEditAssignedClassIds((staff.assignedClasses ?? []).map((c) => c.id));
+    setEditPinOrPassword('');
     void loadAssignMetadataLazy();
   };
 
@@ -264,9 +266,14 @@ export const StaffPage: React.FC = () => {
     const trimmedPhone = editPhone.trim();
     const trimmedDesignation = editDesignation.trim();
     const trimmedQual = editQualification.trim();
+    const trimmedNewPin = editPinOrPassword.trim();
 
     if (!trimmedCode || !trimmedName || !trimmedDesignation) {
       showToast('error', 'Employee code, name, and designation are required.');
+      return;
+    }
+    if (trimmedNewPin && trimmedNewPin.length < 4) {
+      showToast('error', 'Reset Login PIN / Password must be at least 4 characters.');
       return;
     }
 
@@ -286,6 +293,7 @@ export const StaffPage: React.FC = () => {
         ...(codeChanged ? { employeeCode: trimmedCode } : {}),
         ...(phoneChanged ? { phone: trimmedPhone } : {}),
         ...(roleChanged ? { roleCode: editRoleCode } : {}),
+        ...(isSuperAdmin && trimmedNewPin ? { newPinOrPassword: trimmedNewPin } : {}),
         ...(isPrincipal && isSecretary ? { assignedClassIds: editAssignedClassIds } : {}),
       });
 
@@ -449,6 +457,12 @@ export const StaffPage: React.FC = () => {
                         <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                           ({hierarchy.principal.employeeCode})
                         </span>
+                        {isSuperAdmin && (
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                            Mobile: <code>{hierarchy.principal.user.phone ?? '—'}</code> • Password:{' '}
+                            <code>{hierarchy.principal.user.visiblePassword ?? '—'}</code>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Not assigned yet</span>
@@ -499,6 +513,12 @@ export const StaffPage: React.FC = () => {
                         <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
                           ({hierarchy.vicePrincipal.employeeCode}) • Reports to Principal
                         </span>
+                        {isSuperAdmin && (
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                            Mobile: <code>{hierarchy.vicePrincipal.user.phone ?? '—'}</code> • Password:{' '}
+                            <code>{hierarchy.vicePrincipal.user.visiblePassword ?? '—'}</code>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <span style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>Not assigned yet</span>
@@ -529,6 +549,12 @@ export const StaffPage: React.FC = () => {
                     <Badge variant="default">{sec.employeeCode}</Badge>
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 }}>{sec.designation}</div>
+                  {isSuperAdmin && (
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                      Mobile: <code>{sec.user.phone ?? '—'}</code> • Password:{' '}
+                      <code>{sec.user.visiblePassword ?? '—'}</code>
+                    </div>
+                  )}
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
                     {(sec.assignedClasses ?? []).length > 0 ? (
                       sec.assignedClasses!.map((c) => (
@@ -679,6 +705,20 @@ export const StaffPage: React.FC = () => {
             },
             ...(showPrivateColumns
               ? [{ key: 'phone', header: 'Mobile', render: (s: StaffMember) => s.user.phone ?? '—' }]
+              : []),
+            ...(isSuperAdmin
+              ? [
+                  {
+                    key: 'password',
+                    header: 'Password',
+                    render: (s: StaffMember) =>
+                      s.user.visiblePassword ? (
+                        <code style={{ fontWeight: 600 }}>{s.user.visiblePassword}</code>
+                      ) : (
+                        <span style={{ color: 'var(--text-muted)' }}>Not set</span>
+                      ),
+                  },
+                ]
               : []),
             ...(canCreateOrEditTeachers
               ? [
@@ -932,19 +972,32 @@ export const StaffPage: React.FC = () => {
           </div>
 
           {isSuperAdmin && (
-            <FormField label="Assigned Staff Role" required>
-              <select
-                className="select"
-                value={editRoleCode}
-                onChange={(e) => setEditRoleCode(e.target.value as RoleCode)}
-              >
-                <option value="PRINCIPAL">Principal</option>
-                <option value="VICE_PRINCIPAL">Vice Principal</option>
-                <option value="SECRETARY">Coordinator</option>
-                <option value="BILLING_STAFF">Billing Staff</option>
-                <option value="TEACHER">Teacher</option>
-              </select>
-            </FormField>
+            <>
+              <FormField label="Assigned Staff Role" required>
+                <select
+                  className="select"
+                  value={editRoleCode}
+                  onChange={(e) => setEditRoleCode(e.target.value as RoleCode)}
+                >
+                  <option value="PRINCIPAL">Principal</option>
+                  <option value="VICE_PRINCIPAL">Vice Principal</option>
+                  <option value="SECRETARY">Coordinator</option>
+                  <option value="BILLING_STAFF">Billing Staff</option>
+                  <option value="TEACHER">Teacher</option>
+                </select>
+              </FormField>
+              <FormField label="Reset Login PIN / Password (optional)">
+                <input
+                  className="input"
+                  type="password"
+                  value={editPinOrPassword}
+                  onChange={(e) => setEditPinOrPassword(e.target.value)}
+                  placeholder="Leave blank to keep existing"
+                  minLength={4}
+                  maxLength={32}
+                />
+              </FormField>
+            </>
           )}
 
           {isPrincipal && (isSuperAdmin ? editRoleCode : (editingStaff?.roleCode ?? editingStaff?.user?.role?.code)) === 'SECRETARY' && (
