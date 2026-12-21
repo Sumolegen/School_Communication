@@ -210,7 +210,7 @@ export const ClassesPage: React.FC = () => {
         assignSecretaryClass.id,
         selectedSecretaryId || null,
       );
-      showToast('success', `Updated secretary assignment for ${assignSecretaryClass.name}.`);
+      showToast('success', `Updated coordinator assignment for ${assignSecretaryClass.name}.`);
       setAssignSecretaryClass(null);
       await loadData();
     } catch (err) {
@@ -266,7 +266,7 @@ export const ClassesPage: React.FC = () => {
     <div>
       <PageHeader
         title="Class Management (LKG – Class 12)"
-        subtitle="Manage school classes, sections, class teachers, secretary assignments, academic years & student promotion"
+        subtitle="Manage school classes, sections, class teachers, coordinator assignments, academic years & student promotion"
         actions={
           <>
             {canPromoteStudents && sections.length > 0 && (
@@ -380,7 +380,7 @@ export const ClassesPage: React.FC = () => {
                         setSelectedSecretaryId(c.secretaryAssignment?.staffId ?? '');
                       }}
                     >
-                      Assign Secretary
+                      Assign Coordinator
                     </Button>
                   )}
                   {canManageClasses && (
@@ -542,14 +542,14 @@ export const ClassesPage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Assign Secretary Modal */}
+      {/* Assign Coordinator Modal */}
       <Modal
         open={Boolean(assignSecretaryClass)}
-        title={`Assign Secretary Staff — ${assignSecretaryClass?.name ?? ''}`}
+        title={`Assign Coordinator — ${assignSecretaryClass?.name ?? ''}`}
         onClose={() => setAssignSecretaryClass(null)}
       >
         <form onSubmit={handleAssignSecretary}>
-          <FormField label="Secretary Staff Member">
+          <FormField label="Coordinator Member">
             <select
               className="select"
               value={selectedSecretaryId}

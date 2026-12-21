@@ -127,15 +127,15 @@ export const DashboardPage: React.FC = () => {
           />
         </div>
 
-        {/* Staff Hierarchy & Secretary Monitoring Overview */}
+        {/* Staff Hierarchy & Coordinator Monitoring Overview */}
         <div className="card" style={{ marginTop: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <ShieldCheck size={18} color="var(--brand-primary)" />
               <h3 style={{ margin: 0, fontSize: '1rem', color: 'var(--brand-primary)' }}>
                 {isVicePrincipal
-                  ? 'Monitored Secretary Staff (1, 2 & 3)'
-                  : 'Principal, Vice Principal & Secretary Staff Overview'}
+                  ? 'Monitored Coordinators (1, 2 & 3)'
+                  : 'Principal, Vice Principal & Coordinator Overview'}
               </h3>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -194,7 +194,7 @@ export const DashboardPage: React.FC = () => {
           <div className="grid-2">
             {secretaries.length === 0 ? (
               <div style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                No Secretary Staff assigned in your scope yet.
+                No Coordinators assigned in your scope yet.
               </div>
             ) : (
               secretaries.map((sec) => (
@@ -268,7 +268,7 @@ export const DashboardPage: React.FC = () => {
         <div className="grid-2" style={{ marginTop: 20 }}>
           <div className="card">
             <h3 style={{ margin: '0 0 12px', fontSize: '1rem', color: 'var(--brand-primary)' }}>
-              {isVicePrincipal ? 'Recent Secretary Activity (1–3)' : 'Recent Staff Activities'}
+              {isVicePrincipal ? 'Recent Coordinator Activity (1–3)' : 'Recent Staff Activities'}
             </h3>
             {data.recentAuditLogs?.length ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -313,7 +313,7 @@ export const DashboardPage: React.FC = () => {
     );
   }
 
-  // Secretary Staff Dashboard
+  // Coordinator Dashboard
   if (user.role === 'SECRETARY') {
     const assignedClassNames = (data.classes ?? []).map((c) => c.name);
     return (
@@ -322,8 +322,8 @@ export const DashboardPage: React.FC = () => {
           title={`Welcome, ${user.fullName}`}
           subtitle={
             assignedClassNames.length
-              ? `Secretary Staff Dashboard — Assigned Classes: ${assignedClassNames.join(', ')}`
-              : 'Secretary Staff Dashboard — No classes assigned yet'
+              ? `Coordinator Dashboard — Assigned Classes: ${assignedClassNames.join(', ')}`
+              : 'Coordinator Dashboard — No classes assigned yet'
           }
           actions={
             <>

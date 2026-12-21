@@ -28,7 +28,7 @@ const PERMISSIONS: Array<{ code: string; module: string; description: string }> 
   { code: 'PARENT_MANAGE', module: 'students', description: 'Create and manage parent accounts for authorized classes' },
   { code: 'CLASS_MANAGE', module: 'students', description: 'Manage school classes and sections' },
   { code: 'STAFF_MANAGE', module: 'staff', description: 'Manage all staff profiles and directory' },
-  { code: 'STAFF_HIERARCHY_MANAGE', module: 'staff', description: 'Manage Vice Principal, Secretary Staff, and class assignments' },
+  { code: 'STAFF_HIERARCHY_MANAGE', module: 'staff', description: 'Manage Vice Principal, Coordinator, and class assignments' },
   { code: 'TEACHER_MANAGE', module: 'staff', description: 'Create and manage teacher accounts within authorized scope' },
   { code: 'STAFF_ASSIGN', module: 'staff', description: 'Assign teachers to classes and subjects' },
   { code: 'AUDIT_LOG_VIEW', module: 'audit-logs', description: 'View authorized staff activity audit logs' },
@@ -162,8 +162,8 @@ async function main() {
     SUPER_ADMIN: { name: 'Platform Super Admin', description: 'Cross-tenant platform owner' },
     PRINCIPAL: { name: 'Principal', description: 'School Super Administrator with full school access (LKG-Class 12)' },
     SCHOOL_ADMIN: { name: 'School Administrator', description: 'Full school administrator role' },
-    VICE_PRINCIPAL: { name: 'Vice Principal', description: 'Reports to Principal; manages LKG to Class 8 and monitors Secretaries 1-3' },
-    SECRETARY: { name: 'Secretary Staff', description: 'Manages students, parents, and records within assigned classes' },
+    VICE_PRINCIPAL: { name: 'Vice Principal', description: 'Reports to Principal; manages LKG to Class 8 and monitors Coordinators 1-3' },
+    SECRETARY: { name: 'Coordinator', description: 'Manages students, parents, and records within assigned classes' },
     BILLING_STAFF: { name: 'Billing Staff', description: 'Accesses only the Billing module for fee structures, collections, receipts, and reports' },
     TEACHER: { name: 'Teacher', description: 'Manages assigned sections, attendance, homework, and marks' },
     PARENT: { name: 'Parent', description: 'Views linked children profile, attendance, and academic progress' },
@@ -419,14 +419,14 @@ async function main() {
     }
   }
 
-  // Four Secretary Staff accounts with strict class ranges
+  // Four Coordinator accounts with strict class ranges
   const secretaryConfigs = [
     {
       employeeCode: 'SEC-001',
       phone: '9876543221',
       fullName: 'Kavitha Nair',
       email: 'secretary1@greenvalley.edu.in',
-      designation: 'Secretary Staff 1 (LKG - Class 1)',
+      designation: 'Coordinator 1 (LKG - Class 1)',
       classNames: ['LKG', 'UKG', 'Class 1'],
     },
     {
@@ -434,7 +434,7 @@ async function main() {
       phone: '9876543222',
       fullName: 'Meenakshi Iyer',
       email: 'secretary2@greenvalley.edu.in',
-      designation: 'Secretary Staff 2 (Classes 2 - 5)',
+      designation: 'Coordinator 2 (Classes 2 - 5)',
       classNames: ['Class 2', 'Class 3', 'Class 4', 'Class 5'],
     },
     {
@@ -442,7 +442,7 @@ async function main() {
       phone: '9876543223',
       fullName: 'Arun Kumar',
       email: 'secretary3@greenvalley.edu.in',
-      designation: 'Secretary Staff 3 (Classes 6 - 8)',
+      designation: 'Coordinator 3 (Classes 6 - 8)',
       classNames: ['Class 6', 'Class 7', 'Class 8'],
     },
     {
@@ -450,7 +450,7 @@ async function main() {
       phone: '9876543224',
       fullName: 'Divya Krishnan',
       email: 'secretary4@greenvalley.edu.in',
-      designation: 'Secretary Staff 4 (Classes 9 - 10)',
+      designation: 'Coordinator 4 (Classes 9 - 10)',
       classNames: ['Class 9', 'Class 10'],
     },
   ];
@@ -1536,7 +1536,7 @@ async function main() {
     }
   }
 
-  console.log('Seed completed cleanly: All logins (Super Admin, Principal, Vice Principal, 4 Secretaries, Billing Staff, Teachers, Parents, Students) connected.');
+  console.log('Seed completed cleanly: All logins (Super Admin, Principal, Vice Principal, 4 Coordinators, Billing Staff, Teachers, Parents, Students) connected.');
 }
 
 main()

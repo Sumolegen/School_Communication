@@ -62,7 +62,7 @@ export const AuditLogsPage: React.FC = () => {
         title="Staff Activity & Audit Logs"
         subtitle={
           isVicePrincipal
-            ? 'Monitoring activities performed by Secretary Staff 1, 2 and 3 (LKG to Class 8)'
+            ? 'Monitoring activities performed by Coordinators 1, 2 and 3 (LKG to Class 8)'
             : 'Complete school audit trail across administrative, hierarchy, class, student, and parent updates'
         }
       />
@@ -95,7 +95,7 @@ export const AuditLogsPage: React.FC = () => {
           <option value="PARENT">Parent Accounts</option>
           {!isVicePrincipal && (
             <>
-              <option value="CLASS">Classes & Secretaries</option>
+              <option value="CLASS">Classes & Coordinators</option>
               <option value="SECTION">Sections</option>
               <option value="STAFF">Staff & Hierarchy</option>
               <option value="STAFF_ASSIGNMENT">Teacher Assignments</option>

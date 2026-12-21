@@ -365,7 +365,7 @@ export const StaffPage: React.FC = () => {
                 : "Your child's subject teachers"
               : user?.role === 'STUDENT'
                 ? 'Subject teachers for your class & section'
-                : 'School organizational structure, Vice Principal, Secretary Staff class allocations, and multi-class teacher assignments'
+                : 'School organizational structure, Vice Principal, Coordinator class allocations, and multi-class teacher assignments'
         }
         actions={
           <>
@@ -505,7 +505,7 @@ export const StaffPage: React.FC = () => {
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <Badge variant="default">LKG to Class 8 &amp; Secretaries 1–3</Badge>
+                    <Badge variant="default">LKG to Class 8 &amp; Coordinators 1–3</Badge>
                   </div>
                 </div>
               )}
@@ -559,7 +559,7 @@ export const StaffPage: React.FC = () => {
             <option value="">All Authorized Staff</option>
             <option value="TEACHER">Teachers</option>
             {isPrincipal && <option value="BILLING_STAFF">Billing Staff</option>}
-            {(isPrincipal || isVicePrincipal) && <option value="SECRETARY">Secretary Staff</option>}
+            {(isPrincipal || isVicePrincipal) && <option value="SECRETARY">Coordinator</option>}
             {isPrincipal && <option value="VICE_PRINCIPAL">Vice Principal</option>}
             {isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
           </select>
@@ -732,14 +732,14 @@ export const StaffPage: React.FC = () => {
                   setNewRoleCode(r);
                   if (r === 'PRINCIPAL') setDesignation('Principal');
                   else if (r === 'VICE_PRINCIPAL') setDesignation('Vice Principal');
-                  else if (r === 'SECRETARY') setDesignation('Secretary Staff');
+                  else if (r === 'SECRETARY') setDesignation('Coordinator');
                   else if (r === 'BILLING_STAFF') setDesignation('Billing Staff');
                   else setDesignation('Subject Teacher');
                 }}
               >
                 <option value="TEACHER">Teacher</option>
                 <option value="BILLING_STAFF">Billing Staff</option>
-                {canManageHierarchy && <option value="SECRETARY">Secretary Staff</option>}
+                {canManageHierarchy && <option value="SECRETARY">Coordinator</option>}
                 {canManageHierarchy && isSuperAdmin && <option value="VICE_PRINCIPAL">Vice Principal</option>}
                 {canManageHierarchy && isSuperAdmin && <option value="PRINCIPAL">Principal</option>}
               </select>
@@ -940,7 +940,7 @@ export const StaffPage: React.FC = () => {
               >
                 <option value="PRINCIPAL">Principal</option>
                 <option value="VICE_PRINCIPAL">Vice Principal</option>
-                <option value="SECRETARY">Secretary Staff</option>
+                <option value="SECRETARY">Coordinator</option>
                 <option value="BILLING_STAFF">Billing Staff</option>
                 <option value="TEACHER">Teacher</option>
               </select>

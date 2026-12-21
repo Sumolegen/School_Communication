@@ -386,7 +386,7 @@ export class ClassesService {
 
     if (staffId && !isSecretaryAllowedClass(schoolClass)) {
       throw new BadRequestException(
-        `Class "${schoolClass.name}" (Classes 11 and 12) must be managed directly by the Principal and cannot be assigned to Secretary Staff.`,
+        `Class "${schoolClass.name}" (Classes 11 and 12) must be managed directly by the Principal and cannot be assigned to a Coordinator.`,
       );
     }
 
@@ -402,7 +402,7 @@ export class ClassesService {
         entityType: 'CLASS',
         entityId: classId,
         classId,
-        description: `Unassigned Secretary Staff from class "${schoolClass.name}".`,
+        description: `Unassigned Coordinator from class "${schoolClass.name}".`,
       });
       return { classId, secretaryAssignment: null };
     }
@@ -415,7 +415,7 @@ export class ClassesService {
     });
     if (!staff) throw new NotFoundException('Staff profile not found in this school.');
     if (staff.user.role.code !== RoleCode.SECRETARY) {
-      throw new BadRequestException('Selected staff member must hold the SECRETARY role.');
+      throw new BadRequestException('Selected staff member must hold the Coordinator role.');
     }
 
     const assignment = await this.prisma.secretaryClassAssignment.upsert({

@@ -84,7 +84,7 @@ export class AuditLogsService {
         query.actorRole &&
         query.actorRole !== RoleCode.SECRETARY
       ) {
-        throw new ForbiddenException('Vice Principal can only monitor Secretary Staff 1, 2, and 3 activity logs.');
+        throw new ForbiddenException('Vice Principal can only monitor Coordinators 1, 2, and 3 activity logs.');
       }
 
       const secretaries = await this.prisma.staffProfile.findMany({
@@ -115,7 +115,7 @@ export class AuditLogsService {
         throw new ForbiddenException('Vice Principal cannot view logs for Classes 9 to 12.');
       }
       if (query.actorUserId && !monitoredSecretaryUserIds.includes(query.actorUserId)) {
-        throw new ForbiddenException('Vice Principal can only monitor activities performed by Secretary Staff 1, 2, and 3.');
+        throw new ForbiddenException('Vice Principal can only monitor activities performed by Coordinators 1, 2, and 3.');
       }
 
       if (monitoredSecretaryUserIds.length === 0) {

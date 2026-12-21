@@ -5,7 +5,7 @@ export const ROLE_LABELS: Record<RoleCode, string> = {
   PRINCIPAL: 'Principal',
   SCHOOL_ADMIN: 'School Admin',
   VICE_PRINCIPAL: 'Vice Principal',
-  SECRETARY: 'Secretary Staff',
+  SECRETARY: 'Coordinator',
   BILLING_STAFF: 'Billing Staff',
   TEACHER: 'Teacher',
   PARENT: 'Parent',

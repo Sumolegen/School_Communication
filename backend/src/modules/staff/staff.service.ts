@@ -452,7 +452,7 @@ export class StaffService {
     const assignedClassIds = Array.from(new Set(dto.assignedClassIds ?? []));
 
     if (assignedClassIds.length > 0 && targetRoleCode !== RoleCode.SECRETARY) {
-      throw new BadRequestException('assignedClassIds is only valid for Secretary Staff accounts.');
+      throw new BadRequestException('assignedClassIds is only valid for Coordinator accounts.');
     }
 
     const [existingPhone, existingCode, roleRecord, classes] = await Promise.all([
@@ -476,7 +476,7 @@ export class StaffService {
     for (const c of classes) {
       if (!isSecretaryAllowedClass(c)) {
         throw new BadRequestException(
-          `Class "${c.name}" (Classes 11 and 12) must be managed directly by the Principal and cannot be assigned to Secretary Staff.`,
+          `Class "${c.name}" (Classes 11 and 12) must be managed directly by the Principal and cannot be assigned to a Coordinator.`,
         );
       }
     }
@@ -583,7 +583,7 @@ export class StaffService {
       (dto.assignedClassIds !== undefined || dto.reportsToId !== undefined) &&
       !isFullSchoolAdmin(user)
     ) {
-      throw new ForbiddenException('Only the Principal may change hierarchy reporting or Secretary class assignments.');
+      throw new ForbiddenException('Only the Principal may change hierarchy reporting or Coordinator class assignments.');
     }
 
     const nextCode = dto.employeeCode !== undefined ? dto.employeeCode.trim() : undefined;
@@ -619,7 +619,7 @@ export class StaffService {
 
     if (dto.assignedClassIds !== undefined) {
       if (nextRoleCode !== RoleCode.SECRETARY) {
-        throw new BadRequestException('Only Secretary Staff profiles may be assigned classes.');
+        throw new BadRequestException('Only Coordinator profiles may be assigned classes.');
       }
       if (dto.assignedClassIds.length > 0) {
         const targetClasses = await this.prisma.schoolClass.findMany({

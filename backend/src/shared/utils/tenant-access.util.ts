@@ -67,7 +67,7 @@ export async function assertClassAccess(
 
   if (user.role === RoleCode.SECRETARY) {
     if (!(user.assignedClassIds ?? []).includes(schoolClass.id)) {
-      throw new ForbiddenException('Secretary Staff can only access their assigned classes.');
+      throw new ForbiddenException('Coordinator can only access their assigned classes.');
     }
     return schoolClass;
   }
@@ -159,7 +159,7 @@ export async function assertStudentAccess(
 
   if (user.role === RoleCode.SECRETARY) {
     if (!classId || !(user.assignedClassIds ?? []).includes(classId)) {
-      throw new ForbiddenException('Secretary Staff can only access students in their assigned classes.');
+      throw new ForbiddenException('Coordinator can only access students in their assigned classes.');
     }
   }
 
@@ -215,7 +215,7 @@ export async function assertSectionAccess(
 
   if (user.role === RoleCode.SECRETARY) {
     if (!section.schoolClass?.isActive || !(user.assignedClassIds ?? []).includes(section.classId)) {
-      throw new ForbiddenException('Secretary Staff can only access their assigned classes.');
+      throw new ForbiddenException('Coordinator can only access their assigned classes.');
     }
     return {
       id: section.id,

@@ -82,7 +82,7 @@ export class PaymentHistoryService {
       const assignedIds = user.assignedClassIds ?? [];
       if (requestedClassId) {
         if (!assignedIds.includes(requestedClassId)) {
-          throw new ForbiddenException('Secretary Staff can only access payment history for their assigned classes.');
+          throw new ForbiddenException('Coordinator can only access payment history for their assigned classes.');
         }
         return [requestedClassId];
       }
