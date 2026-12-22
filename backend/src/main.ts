@@ -18,9 +18,22 @@ async function bootstrap() {
     }),
   );
 
+  const nodeEnv = configService.get<string>('app.nodeEnv') ?? 'development';
   const corsOrigins = configService.get<string[]>('app.corsOrigins') ?? ['http://localhost:5173'];
+  const devLocalhostOriginPattern = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
   app.enableCors({
-    origin: corsOrigins,
+    origin: (origin, callback) => {
+      if (!origin || corsOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      if (nodeEnv === 'development' && devLocalhostOriginPattern.test(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
     credentials: true,
   });
 
